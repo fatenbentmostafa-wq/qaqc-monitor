@@ -260,7 +260,10 @@ function openMenu(){
 $("#menuBtn").addEventListener("click",openMenu);
 $("#menu").addEventListener("click",async e=>{
   if(e.target.id==="menu"||e.target.id==="closeM") return $("#menu").classList.add("hide");
-  if(e.target.id==="logout"){ await fb.auth().signOut(); return location.reload(); }
+  if(e.target.id==="logout"){
+    try{ if(me) await db.collection("tokens").doc(me.uid).delete(); }catch(_){}
+    try{ const FA=NP("FirebaseAuthentication"); FA&&await FA.signOut(); }catch(_){}
+    await fb.auth().signOut(); return location.reload(); }
   if(e.target.id==="addEm"){
     const v=$("#newEm").value.trim().toLowerCase(); if(!/^\S+@\S+\.\S+$/.test(v)) return toast("اكتب إيميل صح");
     await cfgRef.update({emails:fb.firestore.FieldValue.arrayUnion(v)}); toast("اتضاف ✓"); return;
@@ -268,6 +271,34 @@ $("#menu").addEventListener("click",async e=>{
   const rm=e.target.dataset&&e.target.dataset.rm;
   if(rm){ await cfgRef.update({emails:fb.firestore.FieldValue.arrayRemove(rm)}); toast("اتشال ✓"); }
 });
+
+/* ---------- native (Android app) ---------- */
+const NATIVE=!!(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform());
+const NP=n=>NATIVE&&window.Capacitor.Plugins?window.Capacitor.Plugins[n]:null;
+if(NATIVE){ try{ const SB=NP("StatusBar"); if(SB){ SB.setBackgroundColor({color:"#0B1220"}).catch(()=>{}); SB.setStyle({style:"DARK"}).catch(()=>{}); } }catch(e){} }
+async function googleSignIn(){
+  const FA=NP("FirebaseAuthentication");
+  if(FA){ const r=await FA.signInWithGoogle({skipNativeAuth:true});
+    const tok=r&&r.credential&&r.credential.idToken; if(!tok) throw new Error("no-token");
+    return fb.auth().signInWithCredential(fb.auth.GoogleAuthProvider.credential(tok)); }
+  const p=new fb.auth.GoogleAuthProvider(); p.setCustomParameters({prompt:"select_account"});
+  return fb.auth().signInWithPopup(p).catch(e=>{ if(/popup/.test(e.code||"")) return fb.auth().signInWithRedirect(p); throw e; });
+}
+// phone notifications: ask once, save this phone's token so the watcher can push to it
+async function registerPush(){
+  const FM=NP("FirebaseMessaging"); if(!FM||!me) return;
+  try{
+    let p=await FM.checkPermissions();
+    if(p.receive!=="granted") p=await FM.requestPermissions();
+    if(p.receive!=="granted") return;
+    const {token}=await FM.getToken(); if(!token) return;
+    await db.collection("tokens").doc(me.uid).set({token,email:(me.email||"").toLowerCase(),at:fb.firestore.FieldValue.serverTimestamp()});
+    if(!window.__fmL){ window.__fmL=1;
+      FM.addListener("notificationActionPerformed",()=>{ seen=seen; window.scrollTo(0,0); });
+      FM.addListener("tokenReceived",ev=>{ if(me&&ev&&ev.token) db.collection("tokens").doc(me.uid).set({token:ev.token,email:(me.email||"").toLowerCase(),at:fb.firestore.FieldValue.serverTimestamp()}).catch(()=>{}); });
+    }
+  }catch(e){ console.log("push setup failed",e); }
+}
 
 /* ---------- Firebase ---------- */
 let fb=null, db=null, cfgRef=null, unsub=[];
@@ -283,7 +314,7 @@ async function boot(){
   fb.auth().onAuthStateChanged(u=>{
     unsub.forEach(f=>f()); unsub=[]; me=u;
     if(!u){ showGate(true); return; }
-    showGate(false); listen();
+    showGate(false); listen(); registerPush();
   });
 }
 function listen(){
@@ -303,8 +334,7 @@ function listen(){
   },err=>{ if(err.code==="permission-denied") showGate(true,"الحساب ده مش متضاف للبرنامج — كلّم الأدمن"); }));
 }
 $("#gGoogle").addEventListener("click",()=>{
-  const p=new fb.auth.GoogleAuthProvider();
-  fb.auth().signInWithPopup(p).catch(e=>{ if(/popup/.test(e.code||"")) return fb.auth().signInWithRedirect(p); showGate(true,"الدخول فشل: "+(e.code||"")); });
+  googleSignIn().catch(e=>{ if(/cancel/i.test(String(e&&e.message||e))) return; showGate(true,"الدخول فشل: "+(e.code||e.message||"")); });
 });
 $("#gLogin").addEventListener("click",()=>{
   let u=$("#gUser").value.trim().toLowerCase(), p=$("#gPass").value;

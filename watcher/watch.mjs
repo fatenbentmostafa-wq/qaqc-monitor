@@ -135,6 +135,34 @@ function pathOf(items, id, rootName) {
 }
 const subOf = (items, id, rootName) => { const ps = pathOf(items, id, rootName).split(" / "); return ps[1] || rootName; };
 
+// phone notifications (FCM) to everyone allowed in config/app
+const WHAT = { add: "اتضاف", edit: "اتعدّل", del: "اتمسح", move: "اتنقل" };
+const ICON = { add: "📄", edit: "✏️", del: "🗑️", move: "↔️" };
+async function notify(ev) {
+  if (!ev.length) return;
+  const app = (await db.collection("config").doc("app").get()).data() || {};
+  const allowed = new Set([...(app.emails || []), app.ownerEmail || ""].map(x => String(x).toLowerCase()));
+  const toks = (await db.collection("tokens").get()).docs.filter(d => allowed.has(String(d.get("email") || "").toLowerCase()) && d.get("token"));
+  if (!toks.length) { console.log("no phones to notify"); return; }
+  const msgs = [];
+  if (ev.length <= 3) for (const e of ev) msgs.push({
+    title: `${ICON[e.type] || "📄"} ${e.kind === "folder" ? "فولدر " : ""}${WHAT[e.type] || "اتغيّر"}: ${e.name}`,
+    body: [e.path, e.by].filter(Boolean).join(" · ") });
+  else {
+    const c = k => ev.filter(e => e.type === k).length;
+    msgs.push({ title: `🔔 ${ev.length} تغيير جديد في QA-QC`,
+      body: [["add", "إضافة"], ["edit", "تعديل"], ["del", "مسح"], ["move", "نقل"]].filter(([k]) => c(k)).map(([k, l]) => `${l} ${c(k)}`).join(" · ") });
+  }
+  const tokens = toks.map(d => d.get("token")), bad = new Set();
+  for (const m of msgs) {
+    const r = await admin.messaging().sendEachForMulticast({ tokens, notification: m,
+      android: { priority: "high", notification: { sound: "default" } } });
+    r.responses.forEach((x, i) => { if (!x.success && /not-registered|invalid-registration|invalid-argument/.test(x.error?.code || "")) bad.add(i); });
+    console.log(`push: ${r.successCount} sent, ${r.failureCount} failed`);
+  }
+  for (const i of bad) await toks[i].ref.delete().catch(() => {});
+}
+
 async function main() {
   if (!CID || !CSEC) { console.log("not set up yet (Zoho client missing) — nothing to do"); return; }
   const tok = await zohoToken();
@@ -160,6 +188,7 @@ async function main() {
     await b.commit();
   }
   await saveSnap(items);
+  try { await notify(ev); } catch (e) { console.log("push failed:", e.message); }
   await db.collection("config").doc("app").set({ folderName: rootName }, { merge: true });
   await setStatus(true);
   console.log(`events written: ${ev.length}`);
