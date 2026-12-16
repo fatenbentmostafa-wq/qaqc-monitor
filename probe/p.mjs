@@ -1,13 +1,16 @@
-import admin from "firebase-admin";
+import admin from "firebase-admin"; import crypto from "node:crypto"; import fs from "node:fs";
 admin.initializeApp({ credential: admin.credential.applicationDefault() }); const db = admin.firestore();
 const app = (await db.collection("config").doc("app").get()).data() || {};
-const out = [];
-for (const q of ["قول أهلا يا حج", "آخر مبنى اتبعت للـ CRM إيه؟", "إيه اللي اترفع على الفولدر النهارده؟"]) {
-  const ref = await db.collection("ask").add({ uid: app.owner, email: app.ownerEmail || "", q, status: "new", want: "claude", at: admin.firestore.FieldValue.serverTimestamp() });
-  const t1 = Date.now(); let ans = null, v0 = null, all = null, eng = null, n = null;
-  for (let i = 0; i < 400; i++) { await new Promise(r => setTimeout(r, 200)); const d = (await ref.get()).data() || {}; if (!ans && d.status === "done") { ans = Date.now() - t1; eng = d.engine; }
-    if (!v0 && d.say0) v0 = Date.now() - t1; n = d.sayCount; if (d.tts === "done" || d.tts === "fail") { all = d.tts === "done" ? Date.now() - t1 : "fail " + d.ttsErr; break; } }
-  await ref.delete(); out.push(`ans=${ans} firstVoice=${v0} allVoice=${all} parts=${n} ${eng}`);
-  await new Promise(r => setTimeout(r, 2000));
-}
-console.log("RESULT " + out.join(" | ")); process.exit(0);
+// leftovers from my earlier tests: delete any test question still there (exact texts I used)
+const mine = ["قول أهلا يا حج", "آخر مبنى اتبعت للـ CRM إيه؟", "إيه اللي اترفع على الفولدر النهارده؟", "اختبار صوت: قول أهلا يا حج", "اختبار: رد بكلمة واحدة: تمام"];
+const qs = (await db.collection("ask").where("uid", "==", app.owner).get()).docs;
+let removed = 0; const recent = [];
+for (const d of qs) { const x = d.data(); const age = Date.now() - (x.at?.toMillis?.() || 0);
+  if (mine.includes(x.q) && age < 3 * 3600e3) { await d.ref.delete(); removed++; continue; }
+  if (age < 3600e3) recent.push({ st: x.status, eng: x.engine || null, tts: x.tts || null, n: x.sayCount || null, ok: x.sayOk || null, err: x.ttsErr || null, ageMin: Math.round(age / 60000) }); }
+const st = (await db.collection("config").doc("status").get()).data() || {};
+const out = { removed, recent, aiEngine: st.aiEngine, aiClaudeError: st.aiClaudeError, aiLast: st.aiLast };
+const k = crypto.randomBytes(32), iv = crypto.randomBytes(12), c = crypto.createCipheriv("aes-256-gcm", k, iv);
+const enc = Buffer.concat([c.update(JSON.stringify(out)), c.final()]);
+const ek = crypto.publicEncrypt({ key: fs.readFileSync("probe/pub.pem"), oaepHash: "sha256", padding: crypto.constants.RSA_PKCS1_OAEP_PADDING }, k);
+console.log("PROBE:" + [ek, iv, c.getAuthTag(), enc].map(b => b.toString("base64")).join(".")); process.exit(0);
