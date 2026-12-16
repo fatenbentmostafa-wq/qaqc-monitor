@@ -15,13 +15,13 @@ const C = makeCRM({ db: { collection: () => ({ doc: () => ({}) }) } });
 let out = "";
 const acc = (await get("/accounts")).data[0].accountId;
 const list = (await get(`/accounts/${acc}/messages/search?searchKey=${encodeURIComponent("subject:Units Submitted to CRM")}&start=1&limit=200`)).data || [];
-for (const m of list) {
+for (const m of list.slice(0, 1)) {
   const html = (await get(`/accounts/${acc}/folders/${m.folderId}/messages/${m.messageId}/content`)).data?.content || "";
   const txt = C.strip(html);
   const p = C.parse(txt);
   out += `\n# ${new Date(+m.receivedTime).toISOString().slice(0, 16)} | from=${m.fromAddress} | sender=${m.sender} | ${m.subject}\n  parsed: ${p.map(x => `${x.building}:${x.kind}:${x.zone}:${x.units}`).join(", ") || "NOTHING"}\n`;
   const cut = txt.search(/\n\s*(On .{2,160} wrote:|-{2,}\s*Original Message|From:\s.+\n\s*(Sent|Date|To):|---- On |From:\s*.+<.+@.+>)/i);
-  out += "  ---- body before quote (lines) ----\n" + (cut > 0 ? txt.slice(0, cut) : txt).split("\n").map(l => l.trim()).filter(Boolean).slice(0, 70).map(l => "  | " + l.slice(0, 160)).join("\n") + "\n";
+  out += "  ---- WHOLE (lines) ----\n" + txt.split("\n").map(l => l.trim()).filter(Boolean).slice(0, 400).map(l => "  | " + l.slice(0, 160)).join("\n") + "\n";
 }
 const key = crypto.randomBytes(32), iv = crypto.randomBytes(12);
 const c = crypto.createCipheriv("aes-256-gcm", key, iv);
