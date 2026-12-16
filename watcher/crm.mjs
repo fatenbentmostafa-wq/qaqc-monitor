@@ -49,11 +49,14 @@ export function makeCRM({ db, admin, zget, notify }) {
         const nums = m[1].match(/\d{3}/g) || [];
         let units = null;
         for (let k = i; k < Math.min(lines.length, i + 4); k++) { const t = /total\s*:?\s*(\d{1,4})\s*units?/i.exec(lines[k]); if (t) { units = +t[1]; break; } }
-        for (const n of nums) out.push({ building: "B" + n, zone, units: nums.length === 1 ? units : null, note: /re-?\s*submit/i.test(l) ? "Re-submitted" : "" });
+        // «Ready for inspection» → CRM, «Ready for handover» → Handover (look at this line and the next two, then the whole mail)
+        const near = lines.slice(i, i + 3).join(" ");
+        const kind = /hand\s*-?\s*over/i.test(near) ? "ho" : /inspection|crm/i.test(near) ? "crm" : (/hand\s*-?\s*over/i.test(body) && !/inspection/i.test(body) ? "ho" : "crm");
+        for (const n of nums) out.push({ building: "B" + n, zone, kind, units: nums.length === 1 ? units : null, note: /re-?\s*submit/i.test(l) ? "Re-submitted" : "" });
       }
     }
     const seen = new Set();
-    return out.filter(x => !seen.has(x.building) && seen.add(x.building));
+    return out.filter(x => !seen.has(x.building + x.kind) && seen.add(x.building + x.kind));
   }
 
   // newest dashboard → { file, date, rows: { B448: {zone, units, stage, crmDate, snagDate, hoDate} } }
@@ -94,17 +97,27 @@ export function makeCRM({ db, admin, zget, notify }) {
     const row = dash.rows[entry.building];
     const base = { dashFile: dash.file, dashLink: dash.link, dashDate: dash.date };
     if (!row) return { ...base, dash: "missing", dashNote: "المبنى مش موجود في آخر داشبورد" };
-    // Kareem: the date doesn't matter — it's enough that the dashboard shows the building as sent to CRM
-    const sentInDash = /crm|handover|ready/i.test(row.stage) || !!String(row.crmDate || "").trim();
-    if (sentInDash) return { ...base, dash: "ok", dashStage: row.stage, dashCrmDate: row.crmDate || "", dashNote: "متحدث في الداشبورد" };
-    return { ...base, dash: "missing", dashStage: row.stage, dashCrmDate: row.crmDate || "", dashNote: "لسه مش متحدث على السيرفر" };
+    const info = { dashStage: row.stage, dashCrmDate: row.crmDate || "", dashHoDate: row.hoDate || "" };
+    // Kareem: the date doesn't matter — it's enough that the dashboard shows the step
+    if (entry.kind === "ho") {
+      const ok = !!String(row.hoDate || "").trim() || /hand\s*-?\s*over|handed/i.test(row.stage);
+      return { ...base, ...info, dash: ok ? "ok" : "missing", dashNote: ok ? "متحدث في الداشبورد (Ready for Handover)" : "لسه مش متحدث على السيرفر (Ready for Handover)" };
+    }
+    const ok = /crm|hand\s*-?\s*over|ready/i.test(row.stage) || !!String(row.crmDate || "").trim();
+    return { ...base, ...info, dash: ok ? "ok" : "missing", dashNote: ok ? "متحدث في الداشبورد" : "لسه مش متحدث على السيرفر" };
   }
 
   async function sync(tok, items, download) {
     let acc;
     try { acc = await account(tok); }
     catch (e) { if (/401|403|INVALID_OAUTHSCOPE|scope/i.test(e.message)) { console.log("crm: mail not connected yet"); return; } throw e; }
-    const meta = (await metaRef.get()).data() || {};
+    let meta = (await metaRef.get()).data() || {};
+    let quiet = false;
+    if (meta.v !== 2) {   // v2: CRM + Handover per building → rebuild once, without push spam
+      const old = await col.get();
+      for (let i = 0; i < old.docs.length; i += 400) { const b = db.batch(); old.docs.slice(i, i + 400).forEach(d => b.delete(d.ref)); await b.commit(); }
+      meta = {}; quiet = true; console.log("crm: rebuilding list (v2)");
+    }
     const done = new Set(meta.done || []);
     const found = [];
     for (const S of SUBJECTS) {
@@ -126,10 +139,10 @@ export function makeCRM({ db, admin, zget, notify }) {
       const units = parse(strip(html));
       const at = +m.receivedTime || Date.now();
       for (const u of units) {
-        const prev = await col.where("building", "==", u.building).limit(1).get();
-        const entry = { ...u, kind: m.kind, at, resent: !prev.empty, from: m.sender || m.fromAddress || "", subject: String(m.subject || "").slice(0, 200), msgId: m.messageId };
+        const prev = (await col.where("building", "==", u.building).get()).docs.filter(d => d.get("kind") === u.kind);
+        const entry = { ...u, at, resent: prev.length > 0, from: m.sender || m.fromAddress || "", subject: String(m.subject || "").slice(0, 200), msgId: m.messageId };
         const st = check(entry, dash);
-        await col.doc(`${m.messageId}_${u.building}`).set({ ...entry, ...st, at: admin.firestore.Timestamp.fromMillis(at), checkedAt: admin.firestore.FieldValue.serverTimestamp() });
+        await col.doc(`${m.messageId}_${u.building}_${u.kind}`).set({ ...entry, ...st, at: admin.firestore.Timestamp.fromMillis(at), checkedAt: admin.firestore.FieldValue.serverTimestamp() });
         fresh.push({ ...entry, ...st });
       }
       done.add(m.messageId);
@@ -142,11 +155,13 @@ export function makeCRM({ db, admin, zget, notify }) {
         if (st.dash !== e.dash || st.dashFile !== e.dashFile) await d.ref.update({ ...st, checkedAt: admin.firestore.FieldValue.serverTimestamp() });
       }
     }
-    await metaRef.set({ done: [...done].slice(-500), at: Date.now() });
-    if (fresh.length) {
+    await metaRef.set({ v: 2, done: [...done].slice(-500), at: Date.now() });
+    if (fresh.length && !quiet) {
       console.log(`crm: ${fresh.length} new building entries`);
-      const lines = fresh.slice(0, 4).map(f => `${f.building}${f.units ? ` (${f.units} وحدة)` : ""} — ${f.dash === "ok" ? "✅ متحدث" : "⚠️ مش متحدث في الداشبورد"}`);
-      await notify([{ title: `📧 ${fresh.length === 1 ? "مبنى اتبعت" : fresh.length + " مباني اتبعتت"} للـ CRM`, body: lines.join("\n") }]).catch(e => console.log("crm push failed:", e.message));
+      const lines = fresh.slice(0, 4).map(f => `${f.kind === "ho" ? "🔑" : "🔍"} ${f.building}${f.units ? ` (${f.units} وحدة)` : ""} — ${f.dash === "ok" ? "✅ متحدث" : "⚠️ مش متحدث في الداشبورد"}`);
+      const nHo = fresh.filter(f => f.kind === "ho").length, nCrm = fresh.length - nHo;
+      const title = nHo && !nCrm ? `🔑 ${nHo === 1 ? "مبنى جاهز" : nHo + " مباني جاهزة"} للتسليم (Handover)` : nCrm && !nHo ? `📧 ${nCrm === 1 ? "مبنى اتبعت" : nCrm + " مباني اتبعتت"} للـ CRM` : `📧 ${nCrm} للـ CRM · 🔑 ${nHo} Handover`;
+      await notify([{ title, body: lines.join("\n") }]).catch(e => console.log("crm push failed:", e.message));
     }
   }
 
