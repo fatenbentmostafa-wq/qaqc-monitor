@@ -155,6 +155,7 @@ html.locked,html.locked body{overflow:hidden;height:100%;overscroll-behavior:non
 .ub{margin:10px 0 4px}.ubh{display:flex;justify-content:space-between;font-size:13px;margin-bottom:5px}.ubh b{font-size:15px}
 .ubt{height:9px;border-radius:9px;background:rgba(255,255,255,.08);overflow:hidden}.ubt i{display:block;height:100%;border-radius:9px}
 .ubr{font-size:11.5px;color:var(--mute);margin-top:4px}
+#chatSend{transform:scaleX(-1)}
 </style>
 </head>
 <body>
@@ -213,7 +214,7 @@ html.locked,html.locked body{overflow:hidden;height:100%;overscroll-behavior:non
   <div class="chat-top"><button class="icon-btn" id="chatClose">✕</button><div><b id="chatTitle">مساعد QA-QC</b><small id="chatSub">بيرد من ملفات الفولدر</small></div><button class="icon-btn" id="chatClear" title="امسح المحادثة">🧹</button></div>
   <div class="chat-body" id="chatBody"></div>
   <div class="rec hide" id="recBar"><span class="rdot"></span><span id="recTxt">بسمعك… اتكلم</span><button id="recStop">✓ ابعت</button><button id="recCancel">✕</button></div>
-  <div class="chat-in"><button id="chatMic" title="اسأل بصوتك">🎤</button><textarea id="chatQ" rows="1" placeholder="اسأل عن أي حاجة في الملفات…"></textarea><button id="chatSend">➤</button></div>
+  <div class="chat-in"><button id="chatSend">➤</button><textarea id="chatQ" rows="1" placeholder="اسأل عن أي حاجة في الملفات…"></textarea><button id="chatMic" title="اسأل بصوتك">🎤</button></div>
 </div>
 
 <div class="sheet-bg hide" id="menu"><div class="sheet" id="menuSheet"></div></div>
