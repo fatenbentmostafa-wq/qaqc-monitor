@@ -302,6 +302,11 @@ async function main() {
       }
     }
   }, e => console.log("listen failed:", e.message));
+  // «🔄 حدّث الاستهلاك» from the owner's menu
+  let usageDone = start;
+  const unsubUse = db.collection("tokens").where("usageReq", ">", admin.firestore.Timestamp.fromMillis(start)).onSnapshot(q => {
+    for (const d of q.docs) { const t = d.get("usageReq")?.toMillis?.() || 0; if (t > usageDone) { usageDone = t; KB.refreshUsage().catch(e => console.log("usage failed:", e.message)); } }
+  }, e => console.log("usage listen failed:", e.message));
   while (Date.now() < end) {
     if (wantAsk && !answering) answerNow();
     if (want || Date.now() - lastScan >= SCAN_EVERY * 60000) {

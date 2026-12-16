@@ -426,6 +426,33 @@ You think carefully about what the user really asks, use your tools to get facts
     await new Promise(r => toolSrv.listen(0, "127.0.0.1", r));
     return toolSrv.address().port;
   }
+  // Subscription usage (5-hour / weekly limits) comes in Claude Code's rate_limit_event; it is kept in the owner's own tokens doc (only he can read it)
+  async function saveUsage(lines, asked) {
+    const ev = lines.filter(l => l.type === "rate_limit_event").pop(); if (!ev || !ownerUid) return;
+    const i = ev.rate_limit_info || {}, w = i.unifiedWindows || {};
+    const day = new Date(Date.now() + 2 * 3600e3).toISOString().slice(0, 10);
+    const ref = db.collection("tokens").doc(ownerUid);
+    const prevU = ((await ref.get()).data() || {}).aiUsage || {};
+    const today = prevU.day === day ? (prevU.today || 0) : 0;
+    const u = { status: i.status || "", at: Date.now(), day, today: today + (asked ? 1 : 0) };
+    if (w.five_hour) { u.h5 = w.five_hour.utilization; u.h5Reset = w.five_hour.resetsAt; }
+    if (w.seven_day) { u.d7 = w.seven_day.utilization; u.d7Reset = w.seven_day.resetsAt; }
+    await ref.set({ aiUsage: u }, { merge: true }).catch(() => {});
+  }
+  // «🔄 حدّث الاستهلاك»: one tiny call just to read the current limits
+  async function refreshUsage() {
+    const key = await claudeKey(); if (!/^sk-ant-oat/.test(key)) return;
+    const out = await new Promise(resolve => {
+      const p = spawn("claude", ["-p", "ok", "--output-format", "stream-json", "--verbose", "--model", "haiku", "--max-turns", "1"],
+        { cwd: tmpdir(), env: { ...process.env, CLAUDE_CODE_OAUTH_TOKEN: key, ANTHROPIC_API_KEY: "" } });
+      let so = ""; const kill = setTimeout(() => p.kill("SIGKILL"), 90000);
+      p.stdout.on("data", c => so += c); p.on("error", () => { clearTimeout(kill); resolve(""); }); p.on("close", () => { clearTimeout(kill); resolve(so); }); p.stdin.end();
+    });
+    const lines = out.split("\n").map(l => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
+    await saveUsage(lines, false);
+    console.log("usage refreshed:", lines.some(l => l.type === "rate_limit_event"));
+  }
+
   async function leadAnswerSub(token, d, prev, activity) {
     const kb = await loadCache();
     const mem = await memories();
@@ -442,7 +469,7 @@ You think carefully about what the user really asks, use your tools to get facts
     const convo = prev.map(p => `User: ${p.q}\nYou: ${p.a || "…"}`).join("\n\n");
     const prompt = (convo ? `Earlier in this conversation:\n${convo}\n\n` : "") + `User's new message:\n${d.q}\n\n(Quick first look — best matching file excerpts:)\n${first.context || "(none)"}`;
     const allowed = TOOLS.map(t => "mcp__qa__" + t.name).join(",");
-    const args = ["-p", "--output-format", "json", "--model", process.env.QA_SUB_MODEL || "sonnet", "--max-turns", "10",
+    const args = ["-p", "--output-format", "stream-json", "--verbose", "--model", process.env.QA_SUB_MODEL || "sonnet", "--max-turns", "10",
       "--append-system-prompt", system, "--mcp-config", join(dir, "mcp.json"), "--strict-mcp-config",
       "--allowedTools", allowed, "--disallowedTools", "Bash,Edit,Write,MultiEdit,Read,Glob,Grep,WebFetch,WebSearch,Task,NotebookEdit,TodoWrite"];
     const t0 = Date.now();
@@ -456,7 +483,9 @@ You think carefully about what the user really asks, use your tools to get facts
       p.stdin.end(prompt);
     });
     toolCtx = null;
-    let j = null; try { j = JSON.parse(out.so.trim().split("\n").pop()); } catch {}
+    const lines = out.so.split("\n").map(l => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
+    const j = lines.filter(l => l.type === "result").pop() || null;
+    await saveUsage(lines, true);
     if (!j || j.is_error || j.subtype !== "success") {
       const why = (j && (j.result || j.subtype)) || out.se.replace(/sk-ant-[\w-]+/g, "***").slice(0, 160) || ("exit " + out.code);
       throw new Error("Claude subscription: " + String(why).slice(0, 160));
@@ -512,5 +541,5 @@ You think carefully about what the user really asks, use your tools to get facts
     for (const d of q.docs) await answerOne(d, items, act);
   }
 
-  return { syncKB, answerPending, download };
+  return { syncKB, answerPending, download, refreshUsage };
 }
