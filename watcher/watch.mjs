@@ -4,7 +4,7 @@
 import admin from "firebase-admin";
 import { readFileSync } from "node:fs";
 import { makeKB } from "./kb.mjs";
-import { makeCRM } from "./crm.mjs";
+import { makeCRM, whatsapp } from "./crm.mjs";
 const CONF = JSON.parse(readFileSync(new URL("./config.json", import.meta.url), "utf8"));
 
 const ACC = process.env.ZOHO_ACCOUNTS || "https://accounts.zoho.com";
@@ -258,7 +258,7 @@ async function main() {
   await statusRef.set({ liveUntil: admin.firestore.Timestamp.fromMillis(end) }, { merge: true });
   globalThis.KB = makeKB({ db, admin, zget, API, pathOf });
   globalThis.CRM = makeCRM({ db, admin, zget, notify: m => pushMsgs(m) });
-  let want = true, lastScan = 0, lastReq = start, wantAsk = true;
+  let want = true, lastScan = 0, lastReq = start, wantAsk = true; const waTested = {};
   let answering = false;
   const answerNow = async () => {
     if (answering) { wantAsk = true; return; }
@@ -269,7 +269,16 @@ async function main() {
   };
   const unsubAsk = db.collection("ask").where("status", "==", "new").onSnapshot(q => { if (!q.empty) answerNow(); }, e => console.log("ask listen failed:", e.message));
   const unsub = db.collection("tokens").where("refreshAt", ">", admin.firestore.Timestamp.fromMillis(start)).onSnapshot(q => {
-    for (const d of q.docs) { const t = d.get("refreshAt")?.toMillis?.() || 0; if (t > lastReq) { lastReq = t; want = true; console.log("refresh asked"); } }
+    for (const d of q.docs) {
+      const t = d.get("refreshAt")?.toMillis?.() || 0; if (t > lastReq) { lastReq = t; want = true; console.log("refresh asked"); }
+      // «ابعت رسالة تجربة» from the app's WhatsApp settings
+      const w = d.get("wa"), wt = d.get("waTest")?.toMillis?.() || 0;
+      if (w && wt > (waTested[d.id] || start)) {
+        waTested[d.id] = wt;
+        whatsapp("✅ تمام كده! إشعارات *QA-QC Monitor* اشتغلت على الواتساب.\nأول ما م. لقمان يبعت إيميل بمباني للـ CRM أو الـ Handover هتوصلك رسالة هنا.", w.phone, w.key)
+          .then(ok => d.ref.set({ waTestResult: ok ? "ok" : "fail", waTestDone: admin.firestore.FieldValue.serverTimestamp() }, { merge: true })).catch(() => {});
+      }
+    }
   }, e => console.log("listen failed:", e.message));
   while (Date.now() < end) {
     if (wantAsk && !answering) answerNow();

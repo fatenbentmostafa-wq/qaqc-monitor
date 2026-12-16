@@ -11,8 +11,8 @@ const SUBJECTS = [
 
 // WhatsApp to Kareem via CallMeBot (free, personal use: messages go to his own number).
 // Secrets WHATSAPP_PHONE (+20…) and CALLMEBOT_APIKEY — added by Kareem; never printed.
-async function whatsapp(text) {
-  const phone = (process.env.WHATSAPP_PHONE || "").trim(), key = (process.env.CALLMEBOT_APIKEY || "").trim();
+export async function whatsapp(text, phone, key) {
+  phone = String(phone || process.env.WHATSAPP_PHONE || "").replace(/[^\d+]/g, ""); key = String(key || process.env.CALLMEBOT_APIKEY || "").trim();
   if (!phone || !key) return false;
   for (let i = 0; i < 3; i++) {
     try {
@@ -39,6 +39,14 @@ function waText(list) {
 
 export function makeCRM({ db, admin, zget, notify }) {
   const col = db.collection("crm"), metaRef = db.collection("private").doc("crm");
+
+  // everyone (allowed in config/app) who turned WhatsApp on in the app's menu
+  async function waTargets() {
+    const app = (await db.collection("config").doc("app").get()).data() || {};
+    const allowed = new Set([...(app.emails || []), app.ownerEmail || ""].map(x => String(x).toLowerCase()));
+    return (await db.collection("tokens").get()).docs.map(d => d.data())
+      .filter(d => d.wa && d.wa.on !== false && d.wa.phone && d.wa.key && allowed.has(String(d.email || "").toLowerCase())).map(d => d.wa);
+  }
 
   async function mget(tok, path) {
     const r = await fetch(MAIL + path, { headers: { Authorization: "Zoho-oauthtoken " + tok, Accept: "application/json" } });
@@ -230,7 +238,8 @@ export function makeCRM({ db, admin, zget, notify }) {
     if (fresh.length && !quiet) {
       // one WhatsApp per Luqman e-mail
       const byMail = {}; for (const f of fresh) (byMail[f.msgId] ||= []).push(f);
-      for (const list of Object.values(byMail)) await whatsapp(waText(list));
+      const targets = await waTargets();
+      for (const list of Object.values(byMail)) for (const t of targets) await whatsapp(waText(list), t.phone, t.key);
       const lines = fresh.slice(0, 4).map(f => `${f.kind === "ho" ? "🔑" : "🔍"} ${f.building}${f.units ? ` (${f.units} وحدة)` : ""} — ${f.dash === "ok" ? "✅ متحدث" : "⚠️ مش متحدث في الداشبورد"}`);
       const nHo = fresh.filter(f => f.kind === "ho").length, nCrm = fresh.length - nHo;
       const title = nHo && !nCrm ? `🔑 ${nHo === 1 ? "مبنى جاهز" : nHo + " مباني جاهزة"} للتسليم (Handover)` : nCrm && !nHo ? `📧 ${nCrm === 1 ? "مبنى اتبعت" : nCrm + " مباني اتبعتت"} للـ CRM` : `📧 ${nCrm} للـ CRM · 🔑 ${nHo} Handover`;

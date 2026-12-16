@@ -379,6 +379,18 @@ function openMenu(){
     h+=list.map(x=>`<div class="user"><span class="em">${esc(x)}</span>${x.toLowerCase()===(cfg.ownerEmail||"").toLowerCase()?'<span class="tag">الأدمن</span>':`<button data-rm="${esc(x)}">شيل</button>`}</div>`).join("");
     h+=`<div class="row2" style="margin-top:12px"><input class="inp" id="newEm" placeholder="إيميل الشخص" dir="ltr" type="email"></div><button class="btn pri" id="addEm">➕ ضيف</button>`;
   }
+  const wa=myTok.wa||{};
+  h+=`<h3 style="margin-top:18px">📲 إشعارات واتساب</h3><p class="sub">رسالة على الواتساب بتاعك أول ما م. لقمان يبعت إيميل بمباني (CRM / Handover).</p>
+    <details style="margin-bottom:8px"><summary style="color:var(--acc2);font-size:13px">إزاي أجيب المفتاح؟ (مرة واحدة بس)</summary>
+    <ol style="font-size:13px;color:var(--mute);line-height:1.9;padding-right:18px;margin:8px 0">
+      <li>افتح <a href="https://www.callmebot.com/blog/free-api-whatsapp-messages/" target="_blank" rel="noopener" style="color:var(--acc2)">صفحة CallMeBot</a> واحفظ رقم البوت اللي فيها.</li>
+      <li>ابعتله على الواتساب: <b style="color:var(--text);direction:ltr;display:inline-block">I allow callmebot to send me messages</b></li>
+      <li>هيردّ عليك برسالة فيها <b style="color:var(--text)">APIKEY</b> — انسخ الرقم ده وحطه تحت.</li></ol></details>
+    <input class="inp" id="waPhone" dir="ltr" placeholder="رقمك بالكود الدولي  +2010…" value="${esc(wa.phone||"")}" style="width:100%;margin-bottom:8px" inputmode="tel">
+    <input class="inp" id="waKey" dir="ltr" placeholder="APIKEY اللي البوت بعته" value="${esc(wa.key||"")}" style="width:100%" inputmode="numeric">
+    <button class="btn pri" id="waSave">💾 احفظ وابعت رسالة تجربة</button>
+    ${wa.phone?`<button class="btn" id="waOff">${wa.on===false?"▶️ شغّل رسايل الواتساب":"⏸️ وقّف رسايل الواتساب"}</button>`:""}
+    <p class="sub" id="waMsg" style="margin-top:8px">${myTok.waTestResult==="ok"?"✅ آخر رسالة تجربة وصلت":myTok.waTestResult==="fail"?"⚠️ آخر رسالة تجربة ماوصلتش — راجع الرقم والمفتاح":""}</p>`;
   h+=`<button class="btn danger" id="logout">تسجيل خروج</button><button class="btn" id="closeM">قفل</button>`;
   $("#menuSheet").innerHTML=h; showSheet();
 }
@@ -386,12 +398,24 @@ $("#menuBtn").addEventListener("click",openMenu);
 $("#menu").addEventListener("click",async e=>{
   if(e.target.id==="menu"||e.target.id==="closeM") return closeLayer("sheet");
   if(e.target.id==="logout"){
-    try{ if(me) await db.collection("tokens").doc(me.uid).delete(); }catch(_){}
+    try{ if(me) await db.collection("tokens").doc(me.uid).set({token:fb.firestore.FieldValue.delete()},{merge:true}); }catch(_){}
     try{ const FA=NP("FirebaseAuthentication"); FA&&await FA.signOut(); }catch(_){}
     await fb.auth().signOut(); return location.reload(); }
   if(e.target.id==="addEm"){
     const v=$("#newEm").value.trim().toLowerCase(); if(!/^\S+@\S+\.\S+$/.test(v)) return toast("اكتب إيميل صح");
     await cfgRef.update({emails:fb.firestore.FieldValue.arrayUnion(v)}); toast("اتضاف ✓"); return;
+  }
+  if(e.target.id==="waSave"){
+    const phone=$("#waPhone").value.replace(/[^\d+]/g,""), key=$("#waKey").value.trim();
+    if(!/^\+\d{8,15}$/.test(phone)) return toast("اكتب الرقم بالكود الدولي، زي +2010…");
+    if(!key) return toast("اكتب الـ APIKEY");
+    await db.collection("tokens").doc(me.uid).set({email:(me.email||"").toLowerCase(),wa:{phone,key,on:true},waTest:fb.firestore.FieldValue.serverTimestamp(),refreshAt:fb.firestore.FieldValue.serverTimestamp(),waTestResult:fb.firestore.FieldValue.delete()},{merge:true});
+    $("#waMsg").textContent="⏳ بنبعت رسالة تجربة على الواتساب… (أقل من دقيقة)"; return;
+  }
+  if(e.target.id==="waOff"){
+    const on=(myTok.wa||{}).on===false;
+    await db.collection("tokens").doc(me.uid).set({wa:{...(myTok.wa||{}),on}},{merge:true});
+    toast(on?"رسايل الواتساب اشتغلت ✓":"رسايل الواتساب اتوقفت"); closeLayer("sheet"); return;
   }
   const rm=e.target.dataset&&e.target.dataset.rm;
   if(rm){ await cfgRef.update({emails:fb.firestore.FieldValue.arrayRemove(rm)}); toast("اتشال ✓"); }
@@ -627,7 +651,9 @@ async function boot(){
     showGate(false); listen(); registerPush(); listenCRM();
   });
 }
+let myTok={};
 function listen(){
+  unsub.push(db.collection("tokens").doc(me.uid).onSnapshot(s=>{ myTok=s.data()||{}; const m=$("#waMsg"); if(m&&myTok.waTestResult) m.textContent=myTok.waTestResult==="ok"?"✅ رسالة التجربة وصلت — كده تمام!":"⚠️ رسالة التجربة ماوصلتش — راجع الرقم والمفتاح"; },()=>{}));
   unsub.push(cfgRef.onSnapshot(s=>{
     cfg=s.data()||{};
     // first sign-in of the owner: create the app settings with him as admin
