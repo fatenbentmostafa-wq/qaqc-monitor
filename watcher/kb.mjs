@@ -99,7 +99,7 @@ export function makeKB({ db, admin, zget, API, pathOf }) {
   const STOP = new Set("في من على الى إلى عن ايه إيه اي ما هو هي اللي الي ده دي كان كام هل و او أو the a of to in is and for what which last آخر اخر".split(" "));
   const terms = q => [...new Set(norm(q).split(/[^\p{L}\p{N}-]+/u).filter(t => t.length > 1 && !STOP.has(t)))];
 
-  function retrieve(kb, question, budget = 90000) {
+  function retrieve(kb, question, budget = 45000) {
     const ts = terms(question);
     const chunks = [];
     for (const [id, d] of Object.entries(kb)) {
@@ -125,7 +125,7 @@ export function makeKB({ db, admin, zget, API, pathOf }) {
     return { context: pick.map(c => c.text).join("\n\n"), files: [...used] };
   }
 
-  function catalog(kb, n = 120) {
+  function catalog(kb, n = 60) {
     return Object.values(kb).sort((a, b) => b.m - a.m).slice(0, n)
       .map(d => `- ${d.path} / ${d.n} (modified ${new Date(d.m).toISOString().slice(0, 10)} by ${d.by})`).join("\n");
   }
@@ -159,17 +159,24 @@ export function makeKB({ db, admin, zget, API, pathOf }) {
       try { const t = await askGeminiModel(key, model, system, messages); if (model !== geminiModels[0]) geminiModels = [model, ...geminiModels.filter(m => m !== model)]; return t; }
       catch (e) { lastErr = e; if (!/model-refused/.test(e.message)) throw e; console.log("gemini model refused:", model, e.message.slice(0, 120)); }
     }
+    if (lastErr && /429/.test(lastErr.message)) throw new Error("Gemini busy (free limit) — " + lastErr.message.slice(0, 120));
     throw lastErr || new Error("no gemini model");
   }
   async function askGeminiModel(key, model, system, messages) {
     const body = { systemInstruction: { parts: [{ text: system }] },
       contents: messages.map(m => ({ role: m.role === "assistant" ? "model" : "user", parts: [{ text: m.content }] })),
       generationConfig: { maxOutputTokens: 2000, temperature: 0.2 } };
-    for (let i = 0; i < 4; i++) {
+    let last429 = "";
+    for (let i = 0; i < 3; i++) {
       const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, { method: "POST",
         headers: { "x-goog-api-key": key, "content-type": "application/json" }, body: JSON.stringify(body) });
       const j = await r.json().catch(() => ({}));
-      if (r.status === 429 || r.status >= 500) { await new Promise(s => setTimeout(s, 8000 * (i + 1))); continue; }
+      if (r.status === 429) {
+        last429 = (j.error?.message || "").slice(0, 160);
+        if (/per\s*day|PerDay|limit:\s*0|quota/i.test(last429) || i >= 1) throw new Error("model-refused 429: " + last429);
+        await new Promise(s => setTimeout(s, 6000)); continue;
+      }
+      if (r.status >= 500) { await new Promise(s => setTimeout(s, 4000 * (i + 1))); continue; }
       if (r.status === 404 || r.status === 403 || (r.status === 400 && /model|not supported|free tier/i.test(j.error?.message || ""))) throw new Error("model-refused " + r.status + ": " + (j.error?.message || "").slice(0, 120));
       if (!r.ok) throw new Error("Gemini " + r.status + ": " + (j.error?.message || "").slice(0, 150));
       const t = (j.candidates?.[0]?.content?.parts || []).map(p => p.text || "").join("").trim();
@@ -281,6 +288,10 @@ ${d.q}`;
     }
   }
 
+  async function crmSummary() {
+    const q = await db.collection("crm").orderBy("at", "desc").limit(60).get();
+    return q.docs.map(d => { const x = d.data(); return `- ${x.at.toDate().toISOString().slice(0, 16).replace("T", " ")} ${x.kind === "ho" ? "READY FOR HANDOVER" : "SENT TO CRM (ready for inspection)"} ${x.building} zone ${x.zone || "?"} units ${x.units || x.groupUnits || "?"} — dashboard: ${x.dash === "ok" ? "updated" : "NOT updated"}`; }).join("\n");
+  }
   async function recentActivity() {
     const q = await db.collection("events").orderBy("at", "desc").limit(40).get();
     return q.docs.map(d => { const e = d.data(); return `- ${e.at.toDate().toISOString().slice(0, 16).replace("T", " ")} ${e.type} ${e.kind} «${e.name}» in ${e.path} by ${e.by || "?"}`; }).join("\n");
@@ -289,7 +300,7 @@ ${d.q}`;
   async function answerPending(items) {
     const q = await db.collection("ask").where("status", "==", "new").limit(10).get();
     if (q.empty) return;
-    const act = await recentActivity();
+    const act = await recentActivity() + "\n\n## E-mails from Luqman (QA/QC Director): buildings sent to CRM / ready for handover (newest first)\n" + await crmSummary().catch(() => "");
     for (const d of q.docs) await answerOne(d, items, act);
   }
 
