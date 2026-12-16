@@ -1,0 +1,143 @@
+// QA-QC Monitor watcher — runs on GitHub Actions every few minutes.
+// Lists the WorkDrive folder tree, compares it with the last snapshot, writes events to Firestore.
+// Never prints tokens or keys.
+import admin from "firebase-admin";
+import { readFileSync } from "node:fs";
+const CONF = JSON.parse(readFileSync(new URL("./config.json", import.meta.url), "utf8"));
+
+const ACC = process.env.ZOHO_ACCOUNTS || "https://accounts.zoho.com";
+const API = process.env.ZOHO_API || "https://www.zohoapis.com/workdrive/api/v1";
+const ROOT = (CONF.folderId || "").trim();   // not a secret: the folder's WorkDrive id
+const CID = (process.env.ZOHO_CLIENT_ID || "").trim();
+const CSEC = (process.env.ZOHO_CLIENT_SECRET || "").trim();
+const GRANT = (process.env.ZOHO_GRANT_CODE || "").trim();
+
+admin.initializeApp({ credential: admin.credential.applicationDefault() });
+const db = admin.firestore();
+const priv = db.collection("private");          // rules give clients no access here
+const statusRef = db.collection("config").doc("status");
+
+async function setStatus(ok, error) {
+  await statusRef.set({ lastRun: admin.firestore.FieldValue.serverTimestamp(), ok, error: error || null }, { merge: true });
+}
+
+async function zohoToken() {
+  const tokRef = priv.doc("zoho");
+  let refresh = (await tokRef.get()).get("refresh");
+  const usedGrant = (await tokRef.get()).get("grantUsed");
+  if (GRANT && GRANT !== usedGrant && (!refresh || process.env.FORCE_GRANT === "1")) {
+    const r = await fetch(`${ACC}/oauth/v2/token`, { method: "POST", body: new URLSearchParams({
+      grant_type: "authorization_code", client_id: CID, client_secret: CSEC, code: GRANT }) });
+    const j = await r.json();
+    if (!j.refresh_token) throw new Error("Zoho grant code refused (" + (j.error || r.status) + ") — make a new code");
+    refresh = j.refresh_token;
+    await tokRef.set({ refresh, grantUsed: GRANT, at: Date.now() });
+    console.log("Zoho connected: refresh token saved");
+  }
+  if (!refresh) throw new Error("Zoho not connected yet — add the ZOHO_GRANT_CODE secret");
+  const r = await fetch(`${ACC}/oauth/v2/token`, { method: "POST", body: new URLSearchParams({
+    grant_type: "refresh_token", client_id: CID, client_secret: CSEC, refresh_token: refresh }) });
+  const j = await r.json();
+  if (!j.access_token) throw new Error("Zoho token refresh failed (" + (j.error || r.status) + ")");
+  return j.access_token;
+}
+
+async function zget(tok, url) {
+  for (let i = 0; i < 4; i++) {
+    const r = await fetch(url, { headers: { Authorization: "Zoho-oauthtoken " + tok, Accept: "application/vnd.api+json" } });
+    if (r.status === 429 || r.status >= 500) { await new Promise(s => setTimeout(s, 2000 * (i + 1))); continue; }
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(`WorkDrive ${r.status}: ${JSON.stringify(j.errors || j).slice(0, 200)}`);
+    return j;
+  }
+  throw new Error("WorkDrive busy, try later");
+}
+
+// whole tree under ROOT: { id: {n,f,p,m,c,s,cb,mb,l} }
+async function listTree(tok) {
+  const info = await zget(tok, `${API}/files/${ROOT}`);
+  const rootName = info.data?.attributes?.name || "Root";
+  const items = {};
+  const queue = [ROOT];
+  let calls = 1;
+  while (queue.length) {
+    const fid = queue.shift();
+    for (let off = 0; ; off += 50) {
+      const j = await zget(tok, `${API}/files/${fid}/files?page%5Blimit%5D=50&page%5Boffset%5D=${off}`); calls++;
+      const list = j.data || [];
+      for (const d of list) {
+        const a = d.attributes || {};
+        const isF = a.is_folder === true || a.type === "folder";
+        items[d.id] = {
+          n: a.name || a.display_attr_name || "", f: isF ? 1 : 0, p: a.parent_id || fid,
+          m: +a.modified_time_in_millisecond || 0, c: +a.created_time_in_millisecond || 0,
+          s: +(a.storage_info?.size_in_bytes ?? a.size_in_bytes ?? 0) || 0,
+          cb: a.created_by || "", mb: a.modified_by || a.created_by || "", l: a.permalink || ""
+        };
+        if (isF) queue.push(d.id);
+      }
+      if (list.length < 50) break;
+    }
+  }
+  console.log(`listed ${Object.keys(items).length} items in ${calls} calls`);
+  return { rootName, items };
+}
+
+// snapshot stored in chunks (Firestore docs are max 1 MB)
+async function loadSnap() {
+  const meta = await priv.doc("snap").get();
+  if (!meta.exists) return null;
+  const out = {};
+  for (let i = 0; i < (meta.get("chunks") || 0); i++) Object.assign(out, (await priv.doc("snap_" + i).get()).get("items") || {});
+  return out;
+}
+async function saveSnap(items) {
+  const ids = Object.keys(items), size = 3000, chunks = Math.ceil(ids.length / size) || 1;
+  for (let i = 0; i < chunks; i++) {
+    const part = {}; for (const id of ids.slice(i * size, (i + 1) * size)) part[id] = items[id];
+    await priv.doc("snap_" + i).set({ items: part });
+  }
+  await priv.doc("snap").set({ chunks, count: ids.length, at: Date.now() });
+}
+
+function pathOf(items, id, rootName) {
+  const parts = []; let p = id, guard = 0;
+  while (p && p !== ROOT && items[p] && guard++ < 50) { parts.unshift(items[p].n); p = items[p].p; }
+  return [rootName, ...parts].join(" / ");
+}
+const subOf = (items, id, rootName) => { const ps = pathOf(items, id, rootName).split(" / "); return ps[1] || rootName; };
+
+async function main() {
+  if (!ROOT || !CID || !CSEC) { console.log("not set up yet (folder id or Zoho client missing) — nothing to do"); return; }
+  const tok = await zohoToken();
+  const { rootName, items } = await listTree(tok);
+  const old = await loadSnap();
+  const now = Date.now(), ev = [];
+  if (old) {
+    for (const [id, x] of Object.entries(items)) {
+      const o = old[id];
+      const parentPath = pathOf(items, x.p, rootName);
+      const base = { kind: x.f ? "folder" : "file", name: x.n, path: parentPath, sub: subOf(items, id, rootName), link: x.l, size: x.f ? null : x.s, fid: id };
+      if (!o) ev.push({ ...base, type: "add", by: x.cb, at: x.c || now });
+      else if (o.p !== x.p || o.n !== x.n) ev.push({ ...base, type: "move", from: pathOf(old, o.p, rootName) + (o.n !== x.n ? " / " + o.n : ""), by: x.mb, at: x.m || now });
+      else if (!x.f && o.m !== x.m) ev.push({ ...base, type: "edit", by: x.mb, at: x.m || now });
+    }
+    for (const [id, o] of Object.entries(old)) if (!items[id] && !(old[o.p] && !items[o.p])) // skip children of a deleted folder
+      ev.push({ type: "del", kind: o.f ? "folder" : "file", name: o.n, path: pathOf(old, o.p, rootName), sub: subOf(old, id, rootName), by: "", at: now, size: o.f ? null : o.s, fid: id });
+  } else console.log("first run: snapshot saved, no events");
+  for (let i = 0; i < ev.length; i += 400) {
+    const b = db.batch();
+    for (const e of ev.slice(i, i + 400)) b.set(db.collection("events").doc(), { ...e, at: admin.firestore.Timestamp.fromMillis(Math.min(e.at, now)) });
+    await b.commit();
+  }
+  await saveSnap(items);
+  await db.collection("config").doc("app").set({ folderName: rootName }, { merge: true });
+  await setStatus(true);
+  console.log(`events written: ${ev.length}`);
+}
+
+main().then(() => process.exit(0)).catch(async e => {
+  console.error("watcher error:", e.message);
+  try { await setStatus(false, String(e.message).slice(0, 200)); } catch {}
+  process.exit(/not connected yet/.test(e.message) ? 0 : 1);   // waiting for setup is not a failure (no email spam)
+});

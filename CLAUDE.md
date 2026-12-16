@@ -29,6 +29,23 @@ A **read-only notification app**. It watches one Zoho WorkDrive folder and every
    - The repo stays public so Actions minutes are free. No data or keys go in the repo.
 4. **Push notifications** with the app closed: a Capacitor Android shell, the same way as `masareef/android-app` (`server.url` points to the Pages URL), plus FCM.
 
+## Watcher (built)
+- `watcher/watch.mjs`, run by `.github/workflows/watcher.yml`. It runs every 5 min, on a push to `watcher/**`, and on manual dispatch: `gh api -X POST repos/fatenbentmostafa-wq/qaqc-monitor/actions/workflows/watcher.yml/dispatches -f ref=main`.
+- The folder id lives in `watcher/config.json` (`folderId`, not a secret). Zoho .com data center.
+- Secrets: `FIREBASE_SERVICE_ACCOUNT` (the firebase-adminsdk key; added and verified Dec 2026), `ZOHO_CLIENT_ID`, `ZOHO_CLIENT_SECRET`, `ZOHO_GRANT_CODE`.
+  - The grant code comes from the Self Client «Generate Code» tab.
+  - Scope: `WorkDrive.files.READ,WorkDrive.teamfolders.READ,WorkDrive.team.READ`.
+  - It lives at most 10 min. The watcher exchanges it once and keeps the refresh token in Firestore `private/zoho`; no client rule allows reading it.
+- Snapshot: `private/snap` + `private/snap_N` chunks. The first run only saves the snapshot.
+- Diff → events:
+  - a new id → `add` (`created_by`)
+  - a parent or name change → `move`
+  - a modified time change → `edit` (`modified_by`)
+  - a missing id → `del` (who is unknown from a listing)
+- Writes `config/status` and `config/app.folderName`. Until it is set up, it exits 0 (no failure emails).
+- Rules publishing: the adminsdk key gets 403 on firebaserules. Kareem must add the IAM role «Firebase Rules Admin» to the `firebase-adminsdk` account; until then he pastes the rules by hand.
+- Logs: `gh api repos/fatenbentmostafa-wq/qaqc-monitor/actions/jobs/<job id>/logs` (never print secrets).
+
 ## How to deploy
 - Commit and push to `main` with `git -c push.negotiate=true push origin HEAD:main`. End commit messages with the attribution lines the session gives you.
 - Verify with `gh api repos/fatenbentmostafa-wq/qaqc-monitor/commits/<sha>/check-runs`.
