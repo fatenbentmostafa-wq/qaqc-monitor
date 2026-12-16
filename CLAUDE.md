@@ -48,7 +48,7 @@ A **read-only notification app**. It watches one Zoho WorkDrive folder and every
   - Push uses `@capacitor-firebase/messaging`; the token is saved in `tokens/{uid}`, and the watcher's `notify()` sends via FCM.
 - **🤖 Assistant (Q&A only)**: `watcher/kb.mjs`.
   - `syncKB` downloads new/changed xlsx/csv/pdf/docx/txt files (`KB_PER_SCAN`=40 per scan, newest first) and keeps their text in `kb/{fileId}`. What's already indexed is tracked in `private/kbmeta`; progress shows in `config/status.kbTotal/kbLeft`.
-  - The app writes `ask/{id}` = `{uid,email,q,status:"new",at}`. The watcher listens to `status=="new"` and answers with Claude (`QA_MODEL`, default `claude-sonnet-5-5`; secret `ANTHROPIC_API_KEY`, added by Kareem).
+  - The app writes `ask/{id}` = `{uid,email,q,status:"new",at}`. The watcher listens to `status=="new"` and answers with **Google Gemini, free tier** (secret `GEMINI_API_KEY` from aistudio.google.com, added by Kareem; the newest `gemini-X-flash` is picked from the live model list, overridable with `GEMINI_MODEL`). Free-tier content may be used by Google to improve its products (Kareem was told). If he ever adds `ANTHROPIC_API_KEY` and no Gemini key, it uses Claude (`QA_MODEL`).
   - Retrieval is keyword-scored chunks (Arabic normalized) plus recent activity plus a newest-files catalog, along with the user's last 3 Q&As.
   - Answers go to `{status:"done", a, src:[{n,l}]}`.
   - Rules: each person creates, reads and deletes only their own `ask` docs.

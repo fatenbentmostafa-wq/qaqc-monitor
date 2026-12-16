@@ -130,7 +130,44 @@ export function makeKB({ db, admin, zget, API, pathOf }) {
       .map(d => `- ${d.path} / ${d.n} (modified ${new Date(d.m).toISOString().slice(0, 10)} by ${d.by})`).join("\n");
   }
 
+  // Free option: Google Gemini (key from aistudio.google.com, no card). The model is picked from the live list.
+  let geminiModel = process.env.GEMINI_MODEL || "";
+  async function pickGemini(key) {
+    if (geminiModel) return geminiModel;
+    try {
+      const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models?pageSize=200", { headers: { "x-goog-api-key": key } });
+      const j = await r.json();
+      const ok = (j.models || []).filter(m => (m.supportedGenerationMethods || []).includes("generateContent"))
+        .map(m => m.name.replace(/^models\//, ""))
+        .filter(n => /^gemini-[\d.]+-flash$/.test(n) || /^gemini-[\d.]+-flash-latest$/.test(n) || n === "gemini-flash-latest");
+      const ver = n => parseFloat((/gemini-([\d.]+)/.exec(n) || [0, 0])[1]) || 0;
+      ok.sort((a, b) => ver(b) - ver(a));
+      geminiModel = ok[0] || "gemini-flash-latest";
+    } catch { geminiModel = "gemini-flash-latest"; }
+    console.log("gemini model:", geminiModel);
+    return geminiModel;
+  }
+  async function askGemini(key, system, messages) {
+    const model = await pickGemini(key);
+    const body = { systemInstruction: { parts: [{ text: system }] },
+      contents: messages.map(m => ({ role: m.role === "assistant" ? "model" : "user", parts: [{ text: m.content }] })),
+      generationConfig: { maxOutputTokens: 2000, temperature: 0.2 } };
+    for (let i = 0; i < 4; i++) {
+      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, { method: "POST",
+        headers: { "x-goog-api-key": key, "content-type": "application/json" }, body: JSON.stringify(body) });
+      const j = await r.json().catch(() => ({}));
+      if (r.status === 429 || r.status >= 500) { await new Promise(s => setTimeout(s, 8000 * (i + 1))); continue; }
+      if (!r.ok) throw new Error("Gemini " + r.status + ": " + (j.error?.message || "").slice(0, 150));
+      const t = (j.candidates?.[0]?.content?.parts || []).map(p => p.text || "").join("").trim();
+      if (!t) throw new Error("Gemini empty answer (" + (j.candidates?.[0]?.finishReason || "?") + ")");
+      return t;
+    }
+    throw new Error("Gemini busy (free limit) — try again in a minute");
+  }
+
   async function askClaude(system, messages) {
+    const gk = process.env.GEMINI_API_KEY;
+    if (gk) return askGemini(gk, system, messages);
     const key = process.env.ANTHROPIC_API_KEY;
     if (!key) throw new Error("no-key");
     for (let i = 0; i < 3; i++) {
@@ -187,7 +224,8 @@ ${d.q}`;
       await doc.ref.update({ status: "done", a, src, ms: Date.now() - t0, doneAt: admin.firestore.FieldValue.serverTimestamp() });
       console.log(`answered in ${Date.now() - t0} ms using ${files.length} files`);
     } catch (e) {
-      const msg = e.message === "no-key" ? "المساعد لسه مش متفعّل — ناقص مفتاح Claude (ANTHROPIC_API_KEY)." : "حصلت مشكلة وأنا بدوّر، جرّب تاني بعد شوية.";
+      const msg = e.message === "no-key" ? "المساعد لسه مش متفعّل — ناقص مفتاح الذكاء الاصطناعي (GEMINI_API_KEY)."
+        : /busy|429/.test(e.message) ? "المساعد عليه ضغط دلوقتي (الحد المجاني) — جرّب تاني بعد دقيقة." : "حصلت مشكلة وأنا بدوّر، جرّب تاني بعد شوية.";
       console.log("answer failed:", e.message);
       await doc.ref.update({ status: "error", a: msg });
     }
