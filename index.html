@@ -174,7 +174,6 @@ html.locked,html.locked body{overflow:hidden;height:100%;overscroll-behavior:non
       <div><h1>QA-QC Monitor</h1><small id="folderName">فولدر الجودة</small></div>
       <div class="sp"></div>
       <button class="icon-btn ai-btn ai-claude" data-ai="claude" title="اسأل Claude"><span>✳</span></button>
-      <button class="icon-btn ai-btn ai-gemini" data-ai="gemini" title="اسأل Gemini"><span>✦</span></button>
       <button class="icon-btn" id="refresh" title="حدّث دلوقتي">🔄</button>
       <button class="icon-btn" id="readAll" title="علّم الكل مقروء">🔔<span class="badge hide" id="unread">0</span></button>
       <button class="icon-btn" id="menuBtn" title="القايمة">☰</button>
@@ -388,7 +387,7 @@ function openMenu(){
   const ai=myTok.ai||{};
   if(isOwner()){
     const eng=status.aiEngine==="claude"?"✅ شغال على Claude دلوقتي":status.aiEngine==="gemini"&&ai.claudeKey?"⚠️ Claude مش شغال — المساعد شغال على Gemini المجاني"+(status.aiClaudeError?` (${esc(String(status.aiClaudeError).slice(0,60))})`:""):"المساعد شغال على Gemini المجاني";
-    h+=`<h3 style="margin-top:18px">✳ مفتاح Claude</h3><p class="sub">ده اللي بيشغّل أيقونة Claude البرتقاني فوق. أيقونة Gemini الأزرق شغالة لوحدها ببلاش.</p>
+    h+=`<h3 style="margin-top:18px">✳ مفتاح Claude</h3><p class="sub">Claude هو المساعد اللي قدامك، وبيستعين بـ Gemini المجاني لما يحتاج يقرا كتير. لو Claude وقف لأي سبب، Gemini بيرد بداله لحد ما يرجع.</p>
     <details style="margin-bottom:8px"><summary style="color:var(--acc2);font-size:13px">إزاي أجيب مفتاح Claude؟</summary>
     <ol style="font-size:13px;color:var(--mute);line-height:1.9;padding-right:18px;margin:8px 0">
       <li>افتح <a href="https://console.anthropic.com" target="_blank" rel="noopener" style="color:var(--acc2)">Claude Console</a> وادخل بنفس إيميل حساب Claude بتاعك.</li>
@@ -545,7 +544,7 @@ $("#crmFeed").addEventListener("click",e=>{
 
 /* ---------- assistant chat ---------- */
 let asks=[], asksAll=[], askUnsub=null, chatEngine="gemini";
-const SUGG=["آخر مبنى اتبعت للـ CRM إيه؟","إيه اللي اترفع على الفولدر النهارده؟","كام مبنى خلص مرحلة العزل؟","فين آخر تقرير Insulation Monitoring؟"];
+const SUGG=["آخر مبنى اتبعت للـ CRM إيه؟","إيه اللي اترفع على الفولدر النهارده؟","كام مبنى خلص مرحلة العزل؟","احفظ إن تارجت زون 3A-1 هو 25/12","إيه الحاجات اللي انت فاكرها؟"];
 function renderChat(){
   const b=$("#chatBody");
   if(!asks.length){ b.innerHTML=`<div class="sugg"><p class="sub" style="color:var(--mute);margin:0 4px 4px;font-size:13px">اسألني عن أي حاجة في ملفات الفولدر — بردّ من الملفات نفسها 👇</p>${SUGG.map(t=>`<button data-s="${esc(t)}">${esc(t)}</button>`).join("")}</div>`; return; }
@@ -553,7 +552,7 @@ function renderChat(){
     let h=`<div class="msg q">${esc(x.q)}</div>`;
     if(x.status==="done"||x.status==="error"){
       const src=(x.src||[]).length?`<div class="src">📎 ${(x.src||[]).map(f=>f.l?`<a href="${esc(f.l)}" target="_blank" rel="noopener">${esc(f.n)}</a>`:`<span>${esc(f.n)}</span>`).join(" · ")}</div>`:"";
-      const eg=x.engine==="claude"?'<div style="margin-top:6px;font-size:11px;color:var(--mute)">🟠 Claude</div>':x.engine==="gemini"?'<div style="margin-top:6px;font-size:11px;color:var(--mute)">🔵 Gemini</div>':"";
+      const eg=x.engine==="claude"?'<div style="margin-top:6px;font-size:11px;color:var(--mute)">✳ Claude</div>':x.engine==="claude+gemini"?'<div style="margin-top:6px;font-size:11px;color:var(--mute)">✳ Claude · استعان بـ ✦ Gemini</div>':x.engine==="gemini"?'<div style="margin-top:6px;font-size:11px;color:var(--mute)">✦ Gemini</div>':"";
       h+=`<div class="msg a${x.status==="error"?" err":""}">${esc(x.a||"").replace(/\*\*(.+?)\*\*/g,"<b>$1</b>").replace(/^#{1,4} /gm,"")}${src}${eg}</div>`;
     } else h+=`<div class="msg a"><span class="typing"><i></i><i></i><i></i></span> <span style="color:var(--mute);font-size:12.5px">${x.status==="working"?"بدوّر في الملفات…":(status.liveUntil>Date.now()?"وصل سؤالك…":"المساعد بيصحى، ممكن ياخد كام دقيقة…")}</span></div>`;
     return h;
@@ -568,6 +567,7 @@ function listenAsks(){
   },()=>{});
 }
 function pickAsks(){ asks=asksAll.filter(x=>(x.want||"gemini")===chatEngine).slice(-40); }
+chatEngine="claude";
 function openChat(engine){
   if(!me) return toast("سجّل دخول الأول");
   chatEngine=engine==="claude"?"claude":"gemini"; pickAsks();
@@ -575,7 +575,8 @@ function openChat(engine){
   $("#chatTitle").textContent=chatEngine==="claude"?"✳ Claude":"✦ Gemini";
   c.classList.remove("hide"); pushLayer("chat"); lockBg(); listenAsks(); renderChat();
   const kb=status.kbTotal?` · فاهم ${status.kbTotal-(status.kbLeft||0)} من ${status.kbTotal} ملف`:"";
-  $("#chatSub").textContent=(chatEngine==="claude"?"Claude · بيرد من ملفات الفولدر":"Gemini المجاني · بيرد من ملفات الفولدر")+kb;
+  const mem=status.memCount?` · فاكر ${status.memCount} حاجة`:"";
+  $("#chatSub").textContent=(chatEngine==="claude"?"بيفكّر ويستعين بـ Gemini لما يحتاج":"Gemini المجاني")+mem+kb;
 }
 async function sendAsk(text){
   const q=(text||$("#chatQ").value).trim(); if(!q) return;

@@ -290,6 +290,24 @@ Rules:
       }
     }
     const t0 = Date.now();
+    if ((d.want || "claude") === "claude") {
+      try {
+        const prev = (await db.collection("ask").where("uid", "==", d.uid).get()).docs.map(x => x.data())
+          .filter(x => x.status === "done" && (x.want || "claude") === "claude" && x.at && d.at && x.at.toMillis() < d.at.toMillis())
+          .sort((a, b) => a.at.toMillis() - b.at.toMillis()).slice(-4);
+        const { a, used, kb } = await leadAnswer(d, prev, activity);
+        const named = used.filter(id => kb[id] && kb[id].n && a.includes(kb[id].n.replace(/\.[a-z0-9]+$/i, "")));
+        const src = (named.length ? named : used.slice(0, 3)).slice(0, 5).map(id => ({ n: kb[id].n, l: kb[id].l || "" }));
+        await doc.ref.update({ status: "done", a, src, ms: Date.now() - t0, engine: lastEngine, doneAt: admin.firestore.FieldValue.serverTimestamp() });
+        console.log(`claude lead answered in ${Date.now() - t0} ms`);
+        return;
+      } catch (e) {
+        // Claude unavailable (no key / credits / plan stopped) → Gemini answers so the assistant never stops
+        console.log("claude lead failed → gemini:", e.message.slice(0, 140));
+        await markEngine("gemini", e.message === "no-claude-key" ? "no key" : e.message.slice(0, 140));
+        d.want = "gemini"; d.claudeDown = true;
+      }
+    }
     try {
       const kb = await loadCache();
       const prev = (await db.collection("ask").where("uid", "==", d.uid).get()).docs
@@ -313,7 +331,8 @@ ${d.q}`;
       const messages = [];
       for (const p of prev) { messages.push({ role: "user", content: p.q }); messages.push({ role: "assistant", content: p.a || "…" }); }
       messages.push({ role: "user", content: user });
-      const a = await askClaude(SYSTEM, messages, d.want);
+      let a = await askClaude(SYSTEM, messages, d.want);
+      if (d.claudeDown) a = "ℹ️ Claude مش متاح دلوقتي، فـ Gemini هو اللي ردّ:\n\n" + a;
       // show the files the answer actually names; else the best-matching few
       const named = Object.keys(kb).filter(id => kb[id].n && a.includes(kb[id].n.replace(/\.[a-z0-9]+$/i, "")));
       const src = (named.length ? named : files.slice(0, 3)).slice(0, 5).map(id => ({ n: kb[id].n, l: kb[id].l || "" }));
@@ -336,6 +355,86 @@ ${d.q}`;
   async function recentActivity() {
     const q = await db.collection("events").orderBy("at", "desc").limit(40).get();
     return q.docs.map(d => { const e = d.data(); return `- ${e.at.toDate().toISOString().slice(0, 16).replace("T", " ")} ${e.type} ${e.kind} «${e.name}» in ${e.path} by ${e.by || "?"}`; }).join("\n");
+  }
+
+  // ===== Claude leads: it thinks, uses tools, asks Gemini for heavy reading, and keeps a memory =====
+  const memCol = db.collection("memory");
+  async function memories() {
+    const q = await memCol.orderBy("at", "asc").limit(200).get();
+    return q.docs.map(d => ({ id: d.id, ...d.data() }));
+  }
+  const TOOLS = [
+    { name: "search_files", description: "Keyword search over the text of all files in the QA-QC WorkDrive folder (Excel sheets as CSV, PDFs, Word). Returns the best matching excerpts with file names, paths and modified dates. Use specific words: building numbers like B448, zone codes like 3A-1, file or sheet names.",
+      input_schema: { type: "object", properties: { query: { type: "string" } }, required: ["query"] } },
+    { name: "ask_gemini", description: "Ask the Gemini helper model. It reads a much LARGER amount of the folder's files (about 4x more text than search_files) for the given search words and answers your question. Use it for heavy reading: totals across many files, long reports, comparing versions, or when search_files wasn't enough. Check its answer before you use it.",
+      input_schema: { type: "object", properties: { question: { type: "string", description: "What you want Gemini to find out, precisely" }, search_words: { type: "string", description: "Words to pick which files Gemini reads" } }, required: ["question"] } },
+    { name: "recent_activity", description: "The latest changes in the WorkDrive folder (added / edited / renamed / moved / deleted, who and when).", input_schema: { type: "object", properties: { limit: { type: "integer" } } } },
+    { name: "crm_list", description: "Buildings Eng. Luqman e-mailed as sent to CRM inspection or ready for handover (from his e-mails), with zone, units, date and whether the newest dashboard on the server shows them.", input_schema: { type: "object", properties: {} } },
+    { name: "save_memory", description: "Save something the user asks you to remember (a fact, a preference, a rule, a note). Saved items are shown to you in every future conversation.", input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] } },
+    { name: "forget_memory", description: "Delete a saved memory item by its id when the user asks you to forget or change it.", input_schema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] } }
+  ];
+  const LEAD = `You are Claude, the lead assistant inside the «QA-QC Monitor» app of the Cali Coast QA/QC department (owner: Eng. Kareem).
+You think carefully about what the user really asks, use your tools to get facts from the department's files, e-mails and folder activity, and answer.
+- Answer in Egyptian Arabic, short and clear, formatted for a phone: plain text, "- " lists, **bold** only for key values. No tables, no headings.
+- Base facts only on tool results and the memory below; never invent numbers. If something isn't found, say so and say where it might be.
+- Use search_files first. If you need to read a lot (totals, long reports, many files), use ask_gemini — Gemini is your helper; verify what it says against what you know before passing it on, and say briefly when a figure came from it.
+- If the user asks you to remember / save / note something («احفظ», «افتكر», «خلي في بالك»), call save_memory with a clear, self-contained sentence, then confirm in one line. If they ask you to forget or change something saved, use forget_memory (and save the new version).
+- Prefer the newest file version unless asked otherwise. End with «المصدر:» and the file names you used when you used files.
+- You are read-only for the files: you can't change, send or delete anything in WorkDrive or e-mail.`;
+
+  async function runTool(name, input, ctx) {
+    try {
+      if (name === "search_files") { const r = retrieve(ctx.kb, String(input.query || ""), 18000); r.files.forEach(f => ctx.used.add(f)); return r.context || "(no match)"; }
+      if (name === "ask_gemini") {
+        const gk = process.env.GEMINI_API_KEY; if (!gk) return "(Gemini helper not available)";
+        const r = retrieve(ctx.kb, String(input.search_words || input.question || ""), 120000); r.files.forEach(f => ctx.used.add(f));
+        ctx.usedGemini = true;
+        const a = await askGemini(gk, "You help Claude, the lead assistant of a QA/QC department. Read the extracted file text and answer the question precisely with exact numbers, building codes and file names. Say clearly when something is not in the text. Answer in English or Arabic, concise.",
+          [{ role: "user", content: `## File text\n${r.context || "(nothing matched)"}\n\n## Folder activity\n${ctx.activity.slice(0, 6000)}\n\n## Question from Claude\n${input.question}` }]);
+        return a;
+      }
+      if (name === "recent_activity") return (await recentActivity()).split("\n").slice(0, Math.min(+input.limit || 30, 60)).join("\n") || "(no activity)";
+      if (name === "crm_list") return await crmSummary() || "(no e-mails yet)";
+      if (name === "save_memory") {
+        const text = String(input.text || "").trim().slice(0, 600); if (!text) return "empty";
+        const ref = await memCol.add({ text, by: ctx.email || "", at: admin.firestore.FieldValue.serverTimestamp() });
+        ctx.memChanged = true; return "saved with id " + ref.id;
+      }
+      if (name === "forget_memory") { await memCol.doc(String(input.id || "x")).delete(); ctx.memChanged = true; return "deleted"; }
+      return "unknown tool";
+    } catch (e) { return "tool error: " + e.message.slice(0, 120); }
+  }
+
+  async function leadAnswer(d, prev, activity) {
+    const key = await claudeKey(); if (!key) throw new Error("no-claude-key");
+    const kb = await loadCache();
+    const mem = await memories();
+    const ctx = { kb, activity, used: new Set(), email: d.email, usedGemini: false, memChanged: false };
+    const first = retrieve(kb, d.q, 9000); first.files.forEach(f => ctx.used.add(f));
+    const system = LEAD + `\n\nToday: ${new Date().toISOString().slice(0, 16).replace("T", " ")} (Cairo UTC+2). Files indexed: ${Object.keys(kb).length}.` +
+      `\n\n## Your memory (saved earlier; id: text)\n${mem.length ? mem.map(m => `- ${m.id}: ${m.text}`).join("\n") : "(empty)"}`;
+    const messages = [];
+    for (const p of prev) { messages.push({ role: "user", content: p.q }); messages.push({ role: "assistant", content: p.a || "…" }); }
+    messages.push({ role: "user", content: `${d.q}\n\n(Quick first look — best matching file excerpts:)\n${first.context || "(none)"}` });
+    for (let step = 0; step < 6; step++) {
+      const r = await fetch("https://api.anthropic.com/v1/messages", { method: "POST",
+        headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+        body: JSON.stringify({ model: MODEL, max_tokens: 1500, system, tools: TOOLS, messages }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error("Claude API " + r.status + ": " + (j.error?.type || "") + " " + (j.error?.message || "").slice(0, 120));
+      messages.push({ role: "assistant", content: j.content });
+      const calls = (j.content || []).filter(c => c.type === "tool_use");
+      if (j.stop_reason !== "tool_use" || !calls.length) {
+        lastEngine = ctx.usedGemini ? "claude+gemini" : "claude";
+        await markEngine("claude", "");
+        if (ctx.memChanged) await db.collection("config").doc("status").set({ memCount: (await memCol.count().get()).data().count }, { merge: true }).catch(() => {});
+        return { a: (j.content || []).filter(c => c.type === "text").map(c => c.text).join("\n").trim(), used: [...ctx.used], kb };
+      }
+      const results = [];
+      for (const c of calls) { console.log("claude tool:", c.name); results.push({ type: "tool_result", tool_use_id: c.id, content: String(await runTool(c.name, c.input || {}, ctx)).slice(0, 60000) }); }
+      messages.push({ role: "user", content: results });
+    }
+    throw new Error("Claude API loop: too many steps");
   }
 
   async function answerPending(items) {
