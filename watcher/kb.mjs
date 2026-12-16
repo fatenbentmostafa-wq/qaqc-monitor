@@ -222,6 +222,18 @@ export function makeKB({ db, admin, zget, API, pathOf }) {
 
   // 🔊 Spoken answers: Gemini TTS (free tier) → PCM → ffmpeg → small mp3, stored on the ask doc as `say` (base64)
   let ttsModels = null;
+  const FFMPEG = (() => { try { return require("ffmpeg-static") || "ffmpeg"; } catch { return "ffmpeg"; } })();
+  // 🟢 health for the top bar: Gemini answers the model list (free, no quota); Claude = key saved + last owner answer ok
+  async function health() {
+    const h = {};
+    const gk = process.env.GEMINI_API_KEY;
+    if (!gk) h.gemini = "none";
+    else try { const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1", { headers: { "x-goog-api-key": gk }, signal: AbortSignal.timeout(8000) }); h.gemini = r.ok ? "ok" : "fail"; } catch { h.gemini = "fail"; }
+    claudeKeyAt = 0; const ck = await claudeKey();
+    if (!ck) h.claude = "none";
+    else { const st = (await db.collection("config").doc("status").get()).data() || {}; h.claude = st.aiClaudeError && st.aiClaudeError !== "no key" ? "fail" : "ok"; }
+    return h;
+  }
   async function speak(doc) {
     const d = doc.data(); const key = process.env.GEMINI_API_KEY;
     const fail = why => doc.ref.update({ tts: "fail", ttsErr: String(why).slice(0, 120) }).catch(() => {});
@@ -251,7 +263,7 @@ export function makeKB({ db, admin, zget, API, pathOf }) {
     if (!pcm) { console.log("tts failed:", err); return fail(err); }
     const rate = +(/rate=(\d+)/.exec(pcm.mime) || [0, 24000])[1];
     const mp3 = await new Promise(resolve => {
-      const p = spawn("ffmpeg", ["-hide_banner", "-loglevel", "error", "-f", "s16le", "-ar", String(rate), "-ac", "1", "-i", "pipe:0", "-c:a", "libmp3lame", "-b:a", "40k", "-f", "mp3", "pipe:1"]);
+      const p = spawn(FFMPEG, ["-hide_banner", "-loglevel", "error", "-f", "s16le", "-ar", String(rate), "-ac", "1", "-i", "pipe:0", "-c:a", "libmp3lame", "-b:a", "40k", "-f", "mp3", "pipe:1"]);
       const out = []; p.stdout.on("data", c => out.push(c)); p.on("error", () => resolve(null)); p.on("close", c => resolve(c === 0 ? Buffer.concat(out) : null));
       p.stdin.end(pcm.b);
     });
@@ -351,8 +363,8 @@ Rules:
       } catch (e) {
         // Claude unavailable (no key / credits / plan stopped) → Gemini answers so the assistant never stops
         console.log("claude lead failed → gemini:", e.message.slice(0, 140));
-        await markEngine("gemini", e.message === "no-claude-key" ? "no key" : e.message.slice(0, 140));
-        d.want = "gemini"; d.claudeDown = true;
+        if (e.message === "not-owner") d.want = "gemini";   // the team simply gets Gemini (no «Claude is down» note, no status change)
+        else { await markEngine("gemini", e.message === "no-claude-key" ? "no key" : e.message.slice(0, 140)); d.want = "gemini"; d.claudeDown = true; }
       }
     }
     try {
@@ -541,7 +553,7 @@ You think carefully about what the user really asks, use your tools to get facts
   async function leadAnswer(d, prev, activity) {
     const key = await claudeKey(); if (!key) throw new Error("no-claude-key");
     if (/^sk-ant-oat/.test(key)) {
-      if (!ownerUid || d.uid !== ownerUid) throw new Error("no-claude-key");   // personal subscription: owner only; the team gets Gemini
+      if (!ownerUid || d.uid !== ownerUid) throw new Error("not-owner");   // personal subscription: owner only; the team gets Gemini
       return leadAnswerSub(key, d, prev, activity);
     }
     const kb = await loadCache();
@@ -581,5 +593,5 @@ You think carefully about what the user really asks, use your tools to get facts
     for (const d of q.docs) await answerOne(d, items, act);
   }
 
-  return { syncKB, answerPending, download, refreshUsage, speak };
+  return { syncKB, answerPending, download, refreshUsage, speak, health };
 }

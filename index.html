@@ -24,6 +24,14 @@ button{font:inherit;color:inherit;cursor:pointer}
 .brand .sp{flex:1}
 .icon-btn{position:relative;width:40px;height:40px;border-radius:12px;border:1px solid var(--line);background:var(--card);display:grid;place-items:center;font-size:18px}
 .badge{position:absolute;top:-5px;left:-5px;min-width:20px;height:20px;padding:0 5px;border-radius:10px;background:var(--del);color:#fff;font-size:11px;font-weight:700;display:grid;place-items:center}
+.health{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.health span{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;padding:4px 9px;border-radius:999px;background:rgba(255,255,255,.04);border:1px solid var(--line);color:var(--mute);cursor:pointer}
+.health i{width:7px;height:7px;border-radius:50%;background:#6b7280}.health .ok i{background:var(--add);box-shadow:0 0 0 3px #34D39922}.health .bad i{background:var(--del);box-shadow:0 0 0 3px #F8717122}.health .wait i{background:var(--acc)}
+.health .ok{color:var(--text)}
+.upd{position:fixed;inset:0;z-index:999;background:rgba(6,10,20,.92);display:flex;align-items:center;justify-content:center;backdrop-filter:blur(4px)}
+.upd.hide{display:none}.updbox{text-align:center;display:flex;flex-direction:column;align-items:center;gap:12px}.updbox b{font-size:18px}.updbox small{color:var(--mute)}
+.spin{width:58px;height:58px;border-radius:50%;border:5px solid rgba(245,184,65,.18);border-top-color:var(--acc);animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
 .status{margin-top:10px;display:flex;align-items:center;gap:8px;color:var(--mute);font-size:12.5px}
 .dot{width:8px;height:8px;border-radius:50%;background:var(--add);box-shadow:0 0 0 4px #34D39922}
 .dot.old{background:var(--acc);box-shadow:0 0 0 4px #F5B84122}
@@ -186,7 +194,9 @@ html.locked,html.locked body{overflow:hidden;height:100%;overscroll-behavior:non
       <button class="icon-btn" id="menuBtn" title="القايمة">☰</button>
     </div>
     <div class="status"><span class="dot" id="stDot"></span><span id="stTxt">بيحمّل…</span></div>
+    <div class="health" id="health"></div>
   </div>
+  <div id="updCover" class="upd hide"><div class="updbox"><div class="spin"></div><b>بنحدّث البرنامج…</b><small id="updTxt">ثواني وهيفتح لوحده</small></div></div>
 
   <div class="views" id="views"><button data-v="feed" class="on">📂 حركة الفولدر</button><button data-v="crm">📧 CRM و Handover<span class="vb hide" id="crmBadge"></span></button></div>
 
@@ -234,6 +244,7 @@ const firebaseConfig={
 };
 const $=s=>document.querySelector(s);
 const esc=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const APP_VER="v26";
 const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
 
 /* ---------- state ---------- */
@@ -297,7 +308,7 @@ function renderChips(){
 }
 function renderFeed(){
   const list=filtered();
-  const unread=events.filter(e=>e.at>seen).length;
+  const unread=events.filter(e=>e.at>seen).length+(newsUnseen()?1:0);
   $("#unread").textContent=unread>99?"99+":unread; $("#unread").classList.toggle("hide",!unread);
   if(!list.length){
     $("#feed").innerHTML=`<div class="empty"><div class="big">📭</div>${events.length?"مفيش حاجة بالفلتر ده":"لسه مفيش أي حركة متسجلة"}</div>`; return;
@@ -335,7 +346,40 @@ function renderStatus(){
   t.textContent=status.ok===false?`آخر فحص فشل ${ago(status.lastRun)}`:`آخر فحص للفولدر ${ago(status.lastRun)}`;
   if(cfg.folderName) $("#folderName").textContent=cfg.folderName;
 }
-function renderAll(){ renderStats(); renderChips(); renderFeed(); renderStatus(); }
+function renderAll(){ renderStats(); renderChips(); renderFeed(); renderStatus(); renderHealth(); }
+/* 🟢 connection row: النت / السيرفر / Zoho / Claude / Gemini */
+function renderHealth(){
+  const el=$("#health"); if(!el) return;
+  const h=status.health||{}, live=status.liveUntil>Date.now(), fresh=status.lastRun&&Date.now()-status.lastRun<12*60000;
+  const st=v=>v==="ok"?"ok":v==="fail"?"bad":v==="none"?"":"wait";
+  const items=[
+    ["net","🌐 النت",navigator.onLine?"ok":"bad"],
+    ["srv","🖥️ السيرفر",live?"ok":"wait"],
+    ["zoho","📁 Zoho",h.zoho==="fail"||status.ok===false?"bad":fresh?"ok":"wait"],
+    ["claude","✳ Claude",st(h.claude||(status.aiEngine&&/^claude/.test(status.aiEngine)?"ok":""))],
+    ["gemini","✦ Gemini",st(h.gemini)]];
+  el.innerHTML=items.map(([k,l,c])=>`<span class="${c}" data-h="${k}"><i></i>${l}</span>`).join("");
+}
+const HTXT={net:["النت شغال على جهازك","مفيش نت على الجهاز ده"],srv:["المراقب صاحي وبيشتغل دلوقتي","المراقب بيصحى… ثواني/دقايق ويرجع"],zoho:["الاتصال بـ Zoho WorkDrive والإيميل تمام","فيه مشكلة في الاتصال بـ Zoho — المراقب هيحاول تاني"],claude:["Claude متصل على اشتراكك","Claude مش متاح دلوقتي — Gemini بيرد بداله"],gemini:["Gemini متصل","Gemini مش متاح دلوقتي"]};
+$("#health").addEventListener("click",e=>{ const b=e.target.closest("[data-h]"); if(!b) return; const t=HTXT[b.dataset.h]; toast(b.classList.contains("ok")?"✅ "+t[0]:"⚠️ "+t[1]); });
+addEventListener("online",renderHealth); addEventListener("offline",renderHealth); setInterval(renderHealth,30000);
+
+/* 📲 auto-update: when a new version is published, show a loading cover and reload by itself (no need to close the app) */
+const NEWS={"v26":["زرار الإرسال يمين والمايك شمال","Claude بيرد عليك بالصوت تلقائي 🔊","«🔄 حدّث دلوقتي» بقى بياخد ثواني","شريط فوق بيوضح مين متصل: النت، السيرفر، Zoho، Claude، Gemini","البرنامج بيتحدث لوحده من غير ما تقفله"]};
+let updBusy=false;
+async function checkUpdate(){
+  if(updBusy||window.QM_DEMO||!navigator.onLine) return;
+  try{
+    const t=await (await fetch("sw.js?t="+Date.now(),{cache:"no-store"})).text();
+    const v=(/const VERSION = "(v\d+)"/.exec(t)||[])[1];
+    if(!v||v===APP_VER) return;
+    updBusy=true; $("#updCover").classList.remove("hide"); $("#updTxt").textContent=`نسخة جديدة ${v} — ثواني وهيفتح لوحده`;
+    LS.set("qm-updated",{from:APP_VER,to:v,at:Date.now()});
+    try{ const r=await navigator.serviceWorker?.getRegistration(); await r?.update(); }catch(_){}
+    setTimeout(()=>location.reload(),1600);
+  }catch(_){}
+}
+setInterval(checkUpdate,45000); document.addEventListener("visibilitychange",()=>{ if(!document.hidden) checkUpdate(); }); setTimeout(checkUpdate,4000);
 
 /* ---------- events ---------- */
 $("#typeChips").addEventListener("click",e=>{const b=e.target.closest("[data-t]"); if(!b) return; filt.type=b.dataset.t; limitN=200; renderChips(); renderFeed();});
@@ -369,7 +413,13 @@ function openEvent(id){
   h+=`<button class="btn" id="closeM">قفل</button>`;
   $("#menuSheet").innerHTML=h; showSheet();
 }
-$("#readAll").addEventListener("click",()=>{ seen=Date.now(); LS.set("qm-seen",seen); renderFeed(); toast("اتعلّم الكل مقروء ✓"); });
+function newsUnseen(){ const u=LS.get("qm-updated",null); return !!(u&&u.to===APP_VER&&!u.seen); }
+function showNews(){
+  const u=LS.get("qm-updated",{})||{}; u.seen=1; LS.set("qm-updated",u);
+  $("#menuSheet").innerHTML=`<h3>📲 البرنامج اتحدث لـ ${esc(APP_VER)}</h3><p class="sub">اتحدث لوحده من غير ما تقفله. الجديد:</p><ul style="line-height:2;padding-right:20px;margin:8px 0 14px">${(NEWS[APP_VER]||["تحسينات وتصليحات"]).map(x=>`<li>${esc(x)}</li>`).join("")}</ul><button class="btn pri" id="closeM">تمام</button>`;
+  showSheet();
+}
+$("#readAll").addEventListener("click",()=>{ seen=Date.now(); LS.set("qm-seen",seen); if(newsUnseen()){ showNews(); renderStats(); renderFeed(); return; } renderFeed(); renderStats(); toast("اتعلّم الكل مقروء ✓"); });
 setInterval(renderStatus,60000);
 $("#refresh").addEventListener("click",async()=>{
   if(!me||!db) return toast("سجّل دخول الأول");
@@ -769,7 +819,7 @@ function listen(){
   },err=>{
     if(err.code==="permission-denied") showGate(true,"الحساب ده مش متضاف للبرنامج — كلّم الأدمن");
   }));
-  unsub.push(db.collection("config").doc("status").onSnapshot(s=>{ status=s.data()||{}; for(const k of ["lastRun","liveUntil","lastOk"]) if(status[k]&&status[k].toMillis) status[k]=status[k].toMillis(); renderStatus(); if(!$("#chat").classList.contains("hide")) renderChat(); },()=>{}));
+  unsub.push(db.collection("config").doc("status").onSnapshot(s=>{ status=s.data()||{}; for(const k of ["lastRun","liveUntil","lastOk"]) if(status[k]&&status[k].toMillis) status[k]=status[k].toMillis(); renderStatus(); renderHealth(); if(!$("#chat").classList.contains("hide")) renderChat(); },()=>{}));
   unsub.push(db.collection("events").orderBy("at","desc").limit(1000).onSnapshot(s=>{
     events=s.docs.map(d=>{const x=d.data(); return fixOld({...x,id:d.id,at:x.at&&x.at.toMillis?x.at.toMillis():+x.at});});
     if(!seen&&events.length){ seen=events[0].at; LS.set("qm-seen",seen); } // first open: nothing is "new"

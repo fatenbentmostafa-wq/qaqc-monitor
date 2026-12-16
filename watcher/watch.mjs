@@ -269,15 +269,24 @@ async function scanOnce(tok) {
     await b.commit();
   }
   await saveSnap(items); snapMem = items; rootMem = rootName;
-  // the folder check is done → tell the app now (the slower extras below run after: push, who-deleted backfill, assistant files, CRM mails)
+  // the folder check is done → tell the app now
   await setStatus(true);
   console.log(`events written: ${ev.length}, ${Date.now() - t0} ms`);
   try { await notify(ev); } catch (e) { console.log("push failed:", e.message); }
-  try { await backfillDeletes(tok); } catch (e) { console.log("backfill failed:", e.message); }
-  try { await KB.syncKB(tok, items, rootName); } catch (e) { console.log("kb sync failed:", e.message); }
-  try { await CRM.sync(tok, items, KB.download); } catch (e) { console.log("crm sync failed:", e.message); }
-  await db.collection("config").doc("app").set({ folderName: rootName }, { merge: true });
+  // the slower extras run in the background, so a «🔄 حدّث دلوقتي» right after never waits for them
+  if (!extrasBusy) {
+    extrasBusy = true;
+    (async () => {
+      try { await backfillDeletes(tok); } catch (e) { console.log("backfill failed:", e.message); }
+      try { await KB.syncKB(tok, items, rootName); } catch (e) { console.log("kb sync failed:", e.message); }
+      try { await CRM.sync(tok, items, KB.download); } catch (e) { console.log("crm sync failed:", e.message); }
+      try { await statusRef.set({ health: { ...(await KB.health()), zoho: "ok", at: Date.now() } }, { merge: true }); } catch {}
+      await db.collection("config").doc("app").set({ folderName: rootName }, { merge: true }).catch(() => {});
+      extrasBusy = false;
+    })();
+  }
 }
+let extrasBusy = false;
 
 // One run stays alive ~LOOP_MIN minutes: scans every SCAN_EVERY minutes, and right away when someone
 // presses «حدّث دلوقتي» in the app (that writes tokens/{uid}.refreshAt). The next scheduled run queues behind it.
@@ -344,7 +353,7 @@ async function main() {
       want = false;
       if (Date.now() - tokAt > 45 * 60000) { tok = await zohoToken(); tokAt = Date.now(); }
       try { await scanOnce(tok); }
-      catch (e) { console.log("scan failed:", e.message); await setStatus(false, String(e.message).slice(0, 200)).catch(() => {}); }
+      catch (e) { console.log("scan failed:", e.message); await setStatus(false, String(e.message).slice(0, 200)).catch(() => {}); await statusRef.set({ health: { zoho: "fail" } }, { merge: true }).catch(() => {}); }
       lastScan = Date.now();
     }
     await new Promise(r => setTimeout(r, 1000));
