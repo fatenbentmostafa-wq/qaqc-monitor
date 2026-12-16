@@ -268,7 +268,9 @@ ${d.q}`;
       for (const p of prev) { messages.push({ role: "user", content: p.q }); messages.push({ role: "assistant", content: p.a || "…" }); }
       messages.push({ role: "user", content: user });
       const a = await askClaude(SYSTEM, messages);
-      const src = files.slice(0, 6).map(id => ({ n: kb[id].n, l: kb[id].l || "" }));
+      // show the files the answer actually names; else the best-matching few
+      const named = Object.keys(kb).filter(id => kb[id].n && a.includes(kb[id].n.replace(/\.[a-z0-9]+$/i, "")));
+      const src = (named.length ? named : files.slice(0, 3)).slice(0, 5).map(id => ({ n: kb[id].n, l: kb[id].l || "" }));
       await doc.ref.update({ status: "done", a, src, ms: Date.now() - t0, doneAt: admin.firestore.FieldValue.serverTimestamp() });
       console.log(`answered in ${Date.now() - t0} ms using ${files.length} files`);
     } catch (e) {
