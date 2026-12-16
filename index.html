@@ -166,6 +166,20 @@ html.locked,html.locked body{overflow:hidden;height:100%;overscroll-behavior:non
 #chatSend{transform:scaleX(-1)}
 .msg .say{display:block;margin:0 0 8px auto;background:rgba(232,135,95,.14);border:1px solid rgba(232,135,95,.35);color:#E8875F;border-radius:999px;padding:5px 12px;font:inherit;font-size:12.5px;cursor:pointer}
 .lnk{background:none;border:0;padding:0 2px;font-size:13px;cursor:pointer}
+.call{position:fixed;inset:0;z-index:300;background:radial-gradient(circle at 50% 30%,#2a1a14,#0b0f1a 70%);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;text-align:center}
+.call.hide{display:none}
+.call-av{width:150px;height:150px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:linear-gradient(135deg,#E8875F,#b5523a);font-size:58px;font-weight:700;color:#fff;box-shadow:0 0 0 0 rgba(232,135,95,.5);transition:transform .2s}
+.call-av.listen{animation:pulseL 1.6s infinite}.call-av.think{animation:pulseT 1s infinite}.call-av.speak{animation:pulseS .7s infinite}
+.call-av.loud{transform:scale(1.07)}
+@keyframes pulseL{0%{box-shadow:0 0 0 0 rgba(52,211,153,.45)}100%{box-shadow:0 0 0 34px rgba(52,211,153,0)}}
+@keyframes pulseT{0%,100%{opacity:1}50%{opacity:.65}}
+@keyframes pulseS{0%{box-shadow:0 0 0 0 rgba(232,135,95,.6)}100%{box-shadow:0 0 0 26px rgba(232,135,95,0)}}
+.call-name{font-size:24px}.call-st{color:var(--mute);font-size:15px;min-height:22px}
+.call-tx{max-width:520px;max-height:30vh;overflow:auto;font-size:14.5px;line-height:1.8;color:var(--text);opacity:.9;white-space:pre-wrap}
+.call-btns{display:flex;gap:26px;align-items:center;margin-top:10px}
+.call-end{width:72px;height:72px;border-radius:50%;border:0;background:#ef4444;color:#fff;font-size:30px;cursor:pointer}
+.call-b2{height:48px;padding:0 18px;border-radius:999px;border:1px solid var(--line);background:rgba(255,255,255,.06);color:var(--text);font:inherit;cursor:pointer}
+.call-hint{color:var(--mute);max-width:320px;line-height:1.7}
 </style>
 </head>
 <body>
@@ -197,6 +211,14 @@ html.locked,html.locked body{overflow:hidden;height:100%;overscroll-behavior:non
     <div class="status"><span class="dot" id="stDot"></span><span id="stTxt">بيحمّل…</span></div>
     <div class="health" id="health"></div>
   </div>
+  <div id="call" class="call hide">
+    <div class="call-av" id="callAv"><span>هـ</span></div>
+    <b class="call-name">هيام</b>
+    <div class="call-st" id="callSt">بتتصل…</div>
+    <div class="call-tx" id="callTx"></div>
+    <div class="call-btns"><button id="callTalk" class="call-b2">✋ قاطعها</button><button id="callEnd" class="call-end">📞</button></div>
+    <small class="call-hint">اتكلم عادي، ولما تسكت هيام هترد. وبعد ما تخلص هتسمعك تاني لوحدها.</small>
+  </div>
   <div id="updCover" class="upd hide"><div class="updbox"><div class="spin"></div><b>بنحدّث البرنامج…</b><small id="updTxt">ثواني وهيفتح لوحده</small></div></div>
 
   <div class="views" id="views"><button data-v="feed" class="on">📂 حركة الفولدر</button><button data-v="crm">📧 CRM و Handover<span class="vb hide" id="crmBadge"></span></button></div>
@@ -223,7 +245,7 @@ html.locked,html.locked body{overflow:hidden;height:100%;overscroll-behavior:non
 </div>
 
 <div class="chat hide" id="chat">
-  <div class="chat-top"><button class="icon-btn" id="chatClose">✕</button><div><b id="chatTitle">مساعد QA-QC</b><small id="chatSub">بيرد من ملفات الفولدر</small></div><button class="icon-btn" id="chatVoice" title="رد بالصوت">🔇</button><button class="icon-btn" id="chatClear" title="امسح المحادثة">🧹</button></div>
+  <div class="chat-top"><button class="icon-btn" id="chatClose">✕</button><div><b id="chatTitle">مساعد QA-QC</b><small id="chatSub">بيرد من ملفات الفولدر</small></div><button class="icon-btn" id="chatCall" title="مكالمة مع هيام">📞</button><button class="icon-btn" id="chatVoice" title="رد بالصوت">🔇</button><button class="icon-btn" id="chatClear" title="امسح المحادثة">🧹</button></div>
   <div class="chat-body" id="chatBody"></div>
   <div class="rec hide" id="recBar"><span class="rdot"></span><span id="recTxt">بسمعك… اتكلم</span><button id="recStop">✓ ابعت</button><button id="recCancel">✕</button></div>
   <div class="chat-in"><button id="chatSend">➤</button><textarea id="chatQ" rows="1" placeholder="اسأل عن أي حاجة في الملفات…"></textarea><button id="chatMic" title="اسأل بصوتك">🎤</button></div>
@@ -245,7 +267,7 @@ const firebaseConfig={
 };
 const $=s=>document.querySelector(s);
 const esc=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const APP_VER="v31";
+const APP_VER="v32";
 const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
 
 /* ---------- state ---------- */
@@ -366,7 +388,7 @@ $("#health").addEventListener("click",e=>{ const b=e.target.closest("[data-h]");
 addEventListener("online",renderHealth); addEventListener("offline",renderHealth); setInterval(renderHealth,30000);
 
 /* 📲 auto-update: when a new version is published, show a loading cover and reload by itself (no need to close the app) */
-const NEWS={"v31":["هيام بترد على الكلام العادي على طول، ولو السؤال محتاج ملفات بتقولك «ثانية يا بشمهندس، هشوف وأرجعلك»","المساعدة بقى اسمها هيام 👩 وبترد بصوت بنت","الأسئلة الجاهزة اتشالت من الشات","Claude بيرد أسرع، والصوت بيبدأ على طول من غير خروشة في الآخر","Claude بيرد أسرع، والصوت بيبدأ على طول من غير خروشة في الآخر","لو المايك مش شغال، البرنامج بيوريك تنزّل النسخة اللي فيها إذن المايك","كارت Claude فيه اسم الحساب والاستهلاك بيتحدث لوحده من حساب Claude","زرار الإرسال يمين والمايك شمال","Claude بيرد عليك بالصوت تلقائي 🔊","«🔄 حدّث دلوقتي» بقى بياخد ثواني","شريط فوق بيوضح مين متصل: النت، السيرفر، Zoho، Claude، Gemini","البرنامج بيتحدث لوحده من غير ما تقفله"]};
+const NEWS={"v32":["📞 مكالمة لايف مع هيام: دوس 📞 في الشات واتكلم عادي، وهي ترد بصوتها وتسمعك تاني لوحدها","هيام بترد على الكلام العادي على طول، ولو السؤال محتاج ملفات بتقولك «ثانية يا بشمهندس، هشوف وأرجعلك»","المساعدة بقى اسمها هيام 👩 وبترد بصوت بنت","الأسئلة الجاهزة اتشالت من الشات","Claude بيرد أسرع، والصوت بيبدأ على طول من غير خروشة في الآخر","Claude بيرد أسرع، والصوت بيبدأ على طول من غير خروشة في الآخر","لو المايك مش شغال، البرنامج بيوريك تنزّل النسخة اللي فيها إذن المايك","كارت Claude فيه اسم الحساب والاستهلاك بيتحدث لوحده من حساب Claude","زرار الإرسال يمين والمايك شمال","Claude بيرد عليك بالصوت تلقائي 🔊","«🔄 حدّث دلوقتي» بقى بياخد ثواني","شريط فوق بيوضح مين متصل: النت، السيرفر، Zoho، Claude، Gemini","البرنامج بيتحدث لوحده من غير ما تقفله"]};
 let updBusy=false;
 async function checkUpdate(){
   if(updBusy||window.QM_DEMO||!navigator.onLine) return;
@@ -532,6 +554,7 @@ function pushLayer(name){ try{ history.pushState({ov:name},""); }catch(e){} }
 function lockBg(){ const on=!$("#menu").classList.contains("hide")||!$("#chat").classList.contains("hide"); document.documentElement.classList.toggle("locked",on); }
 function showSheet(){ const open=!$("#menu").classList.contains("hide"); $("#menu").classList.remove("hide"); $("#menuSheet").scrollTop=0; if(!open) pushLayer("sheet"); lockBg(); }
 function hideTop(){
+  if(CALL.on){ endCall(true); return true; }
   if(!$("#menu").classList.contains("hide")){ $("#menu").classList.add("hide"); lockBg(); return true; }
   if(!$("#chat").classList.contains("hide")){ $("#chat").classList.add("hide"); sayStop(); chatOpenedAt=0; lockBg(); return true; }
   if(view==="crm"){ setView("feed",true); return true; }
@@ -762,6 +785,79 @@ function finishVoice(send){
   };
   try{ r.stop(); }catch(e){ stopStream(); recUI(false); }
 }
+/* 📞 live call with Hayam: listen (stops by itself when you go quiet) → she answers by voice → listens again, until you hang up */
+const CALL={on:false,phase:"",stream:null,rec:null,chunks:[],ac:null,an:null,t:null,askId:null,spoke:false,heard:false,last:0,start:0,floor:0,n:0};
+function callUI(phase,txt){ CALL.phase=phase; const a=$("#callAv"); a.className="call-av "+phase; $("#callSt").textContent=txt; $("#callTalk").style.visibility=phase==="speak"||phase==="think"?"visible":"hidden"; }
+async function startCall(){
+  if(!me) return toast("سجّل دخول الأول");
+  if(!navigator.mediaDevices||!window.MediaRecorder) return toast("الجهاز ده مش بيدعم المكالمة");
+  try{ CALL.stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}}); }
+  catch(e){ return micHelp(); }
+  CALL.on=true; CALL.askId=null; $("#call").classList.remove("hide"); $("#callTx").textContent=""; pushLayer("call");
+  try{ CALL.ac=new (window.AudioContext||window.webkitAudioContext)(); const src=CALL.ac.createMediaStreamSource(CALL.stream); CALL.an=CALL.ac.createAnalyser(); CALL.an.fftSize=1024; src.connect(CALL.an); }catch(_){ CALL.an=null; }
+  if(!voiceOn){ voiceOn=true; LS.set("qm-voice","1"); voiceBtn(); }
+  callListen();
+}
+function callLevel(){ if(!CALL.an) return 0; const d=new Float32Array(CALL.an.fftSize); CALL.an.getFloatTimeDomainData(d); let s=0; for(const v of d) s+=v*v; return Math.sqrt(s/d.length); }
+function callListen(){
+  if(!CALL.on) return;
+  sayStop(); clearInterval(CALL.t);
+  const mime=["audio/webm;codecs=opus","audio/ogg;codecs=opus","audio/mp4","audio/webm"].find(m=>MediaRecorder.isTypeSupported&&MediaRecorder.isTypeSupported(m))||"";
+  CALL.rec=new MediaRecorder(CALL.stream,mime?{mimeType:mime,audioBitsPerSecond:24000}:undefined); CALL.chunks=[];
+  CALL.rec.ondataavailable=e=>{ if(e.data&&e.data.size) CALL.chunks.push(e.data); };
+  CALL.rec.start(250); CALL.heard=false; CALL.start=Date.now(); CALL.last=Date.now(); CALL.floor=0; CALL.n=0;
+  callUI("listen","بسمعك… اتكلم");
+  CALL.t=setInterval(()=>{
+    const lv=callLevel(), now=Date.now();
+    if(CALL.n<6){ CALL.floor=Math.max(CALL.floor,lv); CALL.n++; return; }          // first ~0.6 s: measure the room noise
+    const thr=Math.max(0.015,CALL.floor*2.2);
+    $("#callAv").classList.toggle("loud",lv>thr);
+    if(lv>thr){ if(!CALL.heard){ CALL.heard=true; callUI("listen","سامعاك…"); } CALL.last=now; }
+    if(CALL.heard&&now-CALL.last>1300) return callSend();                         // you went quiet → send
+    if(CALL.heard&&now-CALL.start>40000) return callSend();                       // long talk → send anyway
+    if(!CALL.heard&&now-CALL.start>20000){ try{ CALL.rec.stop(); }catch(_){} return callListen(); }   // silence → restart quietly
+  },100);
+}
+function callSend(){
+  clearInterval(CALL.t); $("#callAv").classList.remove("loud");
+  const r=CALL.rec; CALL.rec=null; if(!r) return;
+  r.onstop=async()=>{
+    if(!CALL.on) return;
+    const blob=new Blob(CALL.chunks,{type:r.mimeType||"audio/webm"});
+    if(blob.size<2500||blob.size>650000) return callListen();
+    callUI("think","هيام بتسمع وبتفكر…");
+    const b64=await new Promise(res=>{ const fr=new FileReader(); fr.onload=()=>res(String(fr.result).split(",")[1]||""); fr.readAsDataURL(blob); });
+    try{
+      const ref=await db.collection("ask").add({uid:me.uid,email:(me.email||"").toLowerCase(),q:"🎤 رسالة صوتية",want:chatEngine,audio:b64,mime:(r.mimeType||"audio/webm").split(";")[0],call:true,status:"new",at:fb.firestore.FieldValue.serverTimestamp()});
+      CALL.askId=ref.id; CALL.spoke=false;
+    }catch(e){ toast("الرسالة ماوصلتش — اتأكد من النت"); callListen(); }
+  };
+  try{ r.stop(); }catch(_){ callListen(); }
+}
+// follows the answer of the current call message: shows the text, waits for her voice to finish, then listens again
+function callTick(){
+  if(!CALL.on||!CALL.askId||CALL.phase==="listen") return;
+  const x=asksAll.find(a=>a.id===CALL.askId); if(!x) return;
+  if(x.q&&x.q!=="🎤 رسالة صوتية") $("#callTx").textContent="إنت: "+x.q.replace(/^🎤\s*/,"")+(x.a?"\n\nهيام: "+x.a.replace(/[*#_`>]/g,""):(x.interim?"\n\nهيام: "+x.interim:""));
+  if(sayNow===x.id){ CALL.spoke=true; if(CALL.phase!=="speak") callUI("speak","هيام بتتكلم…"); return; }
+  if(sayAudio&&!sayAudio.paused&&!sayAudio.ended){ if(CALL.phase!=="speak") callUI("speak","ثانية يا بشمهندس…"); return; }   // the short «ثانية…» clip
+  if(CALL.phase==="speak"&&!CALL.spoke) callUI("think","هيام بتدوّر…");
+  if(x.status==="error"){ CALL.askId=null; return callListen(); }
+  if(x.status==="done"&&(x.tts==="done"||x.tts==="fail")&&!sayNext){
+    if(!CALL.spoke&&hasSay(x)){ CALL.spoke=true; sayPlay(x); callUI("speak","هيام بتتكلم…"); return; }
+    if(CALL.spoke&&!sayNow){ CALL.askId=null; setTimeout(callListen,350); }
+  }
+}
+setInterval(callTick,300);
+function endCall(fromBack){
+  if(!CALL.on) return;
+  CALL.on=false; clearInterval(CALL.t); try{ CALL.rec&&CALL.rec.stop(); }catch(_){} CALL.rec=null;
+  try{ CALL.stream.getTracks().forEach(t=>t.stop()); }catch(_){} CALL.stream=null; try{ CALL.ac&&CALL.ac.close(); }catch(_){} CALL.ac=null;
+  sayStop(); $("#call").classList.add("hide"); if(!fromBack) history.back();
+}
+$("#chatCall").addEventListener("click",startCall);
+$("#callEnd").addEventListener("click",()=>endCall(false));
+$("#callTalk").addEventListener("click",()=>{ if(!CALL.on) return; CALL.askId=null; callListen(); });
 $("#chatMic").addEventListener("click",()=>{ if(rec||srObj) finishVoice(true); else startVoice(); });
 $("#recStop").addEventListener("click",()=>finishVoice(true));
 $("#recCancel").addEventListener("click",()=>finishVoice(false));

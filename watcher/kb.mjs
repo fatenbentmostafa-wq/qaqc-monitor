@@ -606,7 +606,7 @@ You think carefully about what the user really asks, use your tools to get facts
     const convo = fresh ? prev.map(p => `User: ${p.q}\nYou: ${p.a || "…"}`).join("\n\n") : "";
     const prompt = `[Now: ${new Date(Date.now() + 2 * 3600e3).toISOString().slice(0, 16).replace("T", " ")} Cairo · files indexed: ${Object.keys(kb).length}]\n` +
       `[Your memory (id: text): ${mem.length ? mem.map(m => `${m.id}: ${m.text}`).join(" | ") : "(empty)"}]\n\n` +
-      (convo ? `Earlier in this conversation:\n${convo}\n\n` : "") + `User's new message:\n${d.q}\n\n(Quick first look — best matching file excerpts:)\n${first.context || "(none)"}`;
+      (convo ? `Earlier in this conversation:\n${convo}\n\n` : "") + (d.call ? "[LIVE VOICE CALL: your answer will be spoken. Reply like a phone call: 1–3 short natural sentences, no lists, no bold, no «المصدر:» line.]\n" : "") + `User's new message:\n${d.q}\n\n(Quick first look — best matching file excerpts:)\n${first.context || "(none)"}`;
     const t0 = Date.now();
     w.onTool = () => {
       if (d._ref) d._ref.update({ interim: INTERIM_TXT, ...(interimMp3 ? { interimSay: interimMp3 } : {}) }).catch(() => {});
