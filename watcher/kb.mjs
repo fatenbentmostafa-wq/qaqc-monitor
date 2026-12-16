@@ -253,7 +253,7 @@ export function makeKB({ db, admin, zget, API, pathOf }) {
     for (const model of ttsModels) {
       const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, { method: "POST",
         headers: { "x-goog-api-key": key, "content-type": "application/json" },
-        body: JSON.stringify({ contents: [{ parts: [{ text: "اقرا الكلام ده بصوت طبيعي ودود بالعامية المصرية، وبسرعة عادية:\n" + text }] }],
+        body: JSON.stringify({ contents: [{ parts: [{ text }] }],   // the answer only — any instruction here gets read out loud
           generationConfig: { responseModalities: ["AUDIO"], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: "Charon" } } } } }) });
       const j = await r.json().catch(() => ({}));
       const part = (j.candidates?.[0]?.content?.parts || []).find(p => p.inlineData);
