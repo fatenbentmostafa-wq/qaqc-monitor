@@ -32,6 +32,8 @@ button{font:inherit;color:inherit;cursor:pointer}
 .dot.off{background:var(--del);box-shadow:0 0 0 4px #F8717122}
 /* stats */
 .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;padding:6px 16px 4px}
+#stats{grid-template-columns:repeat(5,1fr);gap:6px} #stats .stat{padding:9px 2px} #stats .stat span{font-size:10.5px}
+.stat.rename b{color:var(--acc)}
 .stat{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 6px;text-align:center}
 .stat b{display:block;font-size:20px;font-weight:800}
 .stat span{font-size:11.5px;color:var(--mute)}
@@ -54,12 +56,13 @@ select.inp{appearance:none;background-image:linear-gradient(45deg,transparent 50
 .ev.new{border-color:#F5B84166;background:linear-gradient(90deg,var(--card),#1C2230)}
 .ev.new:before{content:"";position:absolute;top:14px;right:-1px;width:3px;height:22px;border-radius:3px 0 0 3px;background:var(--acc)}
 .ev .ic{flex:none;width:40px;height:40px;border-radius:12px;display:grid;place-items:center;font-size:18px}
-.t-add .ic{background:#34D3991A} .t-edit .ic{background:#60A5FA1A} .t-del .ic{background:#F871711A} .t-move .ic{background:#C084FC1A}
+.t-add .ic{background:#34D3991A} .t-edit .ic{background:#60A5FA1A} .t-del .ic{background:#F871711A} .t-move .ic{background:#C084FC1A} .t-rename .ic{background:#F5B8411A}
 .ev .bd{flex:1;min-width:0}
 .ev .nm{font-weight:700;font-size:14.5px;word-break:break-word;direction:ltr;text-align:right}
 .ev .what{font-size:12.5px;font-weight:700;margin-bottom:2px}
-.t-add .what{color:var(--add)} .t-edit .what{color:var(--edit)} .t-del .what{color:var(--del)} .t-move .what{color:var(--move)}
+.t-add .what{color:var(--add)} .t-edit .what{color:var(--edit)} .t-del .what{color:var(--del)} .t-move .what{color:var(--move)} .t-rename .what{color:var(--acc)}
 .ev .path{margin-top:4px;font-size:12px;color:var(--mute);direction:ltr;text-align:right;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ev.t-move .path{white-space:normal}
 .ev .meta{margin-top:6px;display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px;color:var(--mute)}
 .ev .meta b{color:var(--text);font-weight:600}
 .ev .open{flex:none;align-self:center;width:34px;height:34px;border-radius:10px;border:1px solid var(--line);background:var(--card2);display:grid;place-items:center;text-decoration:none;color:var(--acc2);font-size:15px}
@@ -222,9 +225,10 @@ const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.par
 /* ---------- state ---------- */
 const TYPES={
   add:{ic:"📄",fic:"📁",lbl:"اتضاف",chip:"إضافة"},
-  edit:{ic:"✏️",fic:"✏️",lbl:"اتعدّل",chip:"تعديل"},
+  edit:{ic:"📝",fic:"📝",lbl:"اتعدّل محتواه",chip:"تعديل محتوى"},
+  rename:{ic:"🏷️",fic:"🏷️",lbl:"اتغيّر اسمه",chip:"تغيير اسم"},
   del:{ic:"🗑️",fic:"🗑️",lbl:"اتمسح",chip:"مسح"},
-  move:{ic:"↔️",fic:"↔️",lbl:"اتنقل / اتغيّر اسمه",chip:"نقل"}
+  move:{ic:"📦",fic:"📦",lbl:"اتنقل لمكان تاني",chip:"نقل"}
 };
 let events=[];          // [{id,type,kind,name,path,sub,by,byEmail,at(ms),size,link,from}]
 let cfg={};             // config/app: {owner, ownerEmail, emails[], folderName}
@@ -254,6 +258,10 @@ function ago(ms){
 function size(b){ if(b==null||b==="") return ""; b=+b; if(b<1024) return b+" B"; if(b<1048576) return (b/1024).toFixed(0)+" KB"; return (b/1048576).toFixed(1)+" MB"; }
 function toast(t){const el=document.createElement("div");el.className="toast";el.textContent=t;document.body.appendChild(el);setTimeout(()=>el.remove(),2200)}
 
+function fixOld(e){
+  if(e.type==="move"&&!e.oldName&&e.from&&e.from.startsWith(e.path+" / ")){ const old=e.from.slice(e.path.length+3); if(!old.includes(" / ")) return {...e,type:"rename",oldName:old,from:undefined}; }
+  return e;
+}
 /* ---------- render ---------- */
 function filtered(){
   const q=filt.q.trim().toLowerCase();
@@ -265,7 +273,7 @@ function renderStats(){
   const t0=new Date(); t0.setHours(0,0,0,0);
   const today=events.filter(e=>e.at>=t0.getTime());
   const c=k=>today.filter(e=>e.type===k).length;
-  $("#stats").innerHTML=["add","edit","del","move"].map(k=>`<div class="stat ${k}"><b>${c(k)}</b><span>${TYPES[k].chip} النهارده</span></div>`).join("");
+  $("#stats").innerHTML=["add","edit","rename","move","del"].map(k=>`<div class="stat ${k}"><b>${c(k)}</b><span>${TYPES[k].chip}</span></div>`).join("");
 }
 function renderChips(){
   $("#typeChips").innerHTML=[["all","الكل"],...Object.entries(TYPES).map(([k,v])=>[k,v.chip])]
@@ -289,7 +297,8 @@ function renderFeed(){
       <div class="bd">
         <div class="what">${isF?"فولدر ":""}${T.lbl}</div>
         <div class="nm">${esc(e.name)}</div>
-        <div class="path">📂 ${esc(e.type==="move"&&e.from?e.from+"  ←  "+e.path:e.path)}</div>
+        ${e.type==="rename"?`<div class="path" style="white-space:normal">🏷️ كان اسمه: <b style="color:var(--text)">${esc(e.oldName||"")}</b></div>`:""}
+        <div class="path">${e.type==="move"&&e.from?`📦 من: ${esc(e.from)}<br>📂 لـ: ${esc(e.path)}`:`📂 ${esc(e.path)}`}</div>
         <div class="meta"><span>👤 <b>${esc(e.by||"—")}</b></span><span>🕒 ${hm(e.at)}</span>${size(e.size)?`<span>💾 ${size(e.size)}</span>`:""}</div>
       </div>
       ${e.link&&e.type!=="del"?`<a class="open" href="${esc(e.link)}" target="_blank" rel="noopener" title="افتح في WorkDrive">↗</a>`:""}
@@ -331,12 +340,13 @@ function openEvent(id){
   const row=(k,v,ltr)=>v?`<dt>${k}</dt><dd${ltr?' class="ltr"':''}>${esc(v)}</dd>`:"";
   let h=`<div class="dhead t-${e.type}"><div class="ic">${e.type==="add"&&isF?T.fic:T.ic}</div><div><div class="what" style="font-weight:700">${isF?"فولدر ":"ملف "}${T.lbl}</div><div class="nm" style="font-weight:800;font-size:16px;direction:ltr;text-align:right">${esc(e.name)}</div></div></div>`;
   h+=`<dl class="det">`+
-    row(e.type==="del"?"اتمسح من":e.type==="move"?"مكانه دلوقتي":"المكان",e.path,1)+
-    (e.type==="move"?row("كان فين",e.from,1):"")+
-    row(e.type==="del"?"مين مسحه":e.type==="add"?"مين ضافه":e.type==="edit"?"مين عدّله":"مين نقله",e.by||"مش معروف")+
+    (e.type==="rename"?row("الاسم القديم",e.oldName,1)+row("الاسم الجديد",e.name,1):"")+
+    (e.type==="move"?row("كان في",e.from,1)+row("بقى في",e.path,1):row(e.type==="del"?"اتمسح من":"المكان",e.path,1))+
+    (e.type==="edit"&&e.oldSize!=null?row("الحجم قبل التعديل",size(e.oldSize)):"")+
+    row(e.type==="del"?"مين مسحه":e.type==="add"?"مين ضافه":e.type==="edit"?"مين عدّل المحتوى":e.type==="rename"?"مين غيّر الاسم":"مين نقله",e.by||"مش معروف")+
     row("إمتى",full)+
     row("قبل قد إيه",ago(e.at))+
-    row("الحجم",size(e.size))+
+    row(e.type==="edit"?"الحجم بعد التعديل":"الحجم",size(e.size))+
     row("نوع الملف",ext)+
     row("الفولدر الرئيسي",e.sub)+
   `</dl>`;
@@ -625,7 +635,7 @@ function listen(){
   }));
   unsub.push(db.collection("config").doc("status").onSnapshot(s=>{ status=s.data()||{}; for(const k of ["lastRun","liveUntil","lastOk"]) if(status[k]&&status[k].toMillis) status[k]=status[k].toMillis(); renderStatus(); if(!$("#chat").classList.contains("hide")) renderChat(); },()=>{}));
   unsub.push(db.collection("events").orderBy("at","desc").limit(1000).onSnapshot(s=>{
-    events=s.docs.map(d=>{const x=d.data(); return {...x,id:d.id,at:x.at&&x.at.toMillis?x.at.toMillis():+x.at};});
+    events=s.docs.map(d=>{const x=d.data(); return fixOld({...x,id:d.id,at:x.at&&x.at.toMillis?x.at.toMillis():+x.at});});
     if(!seen&&events.length){ seen=events[0].at; LS.set("qm-seen",seen); } // first open: nothing is "new"
     renderAll();
   },err=>{ if(err.code==="permission-denied") showGate(true,"الحساب ده مش متضاف للبرنامج — كلّم الأدمن"); }));
@@ -646,7 +656,7 @@ function demo(){
   cfg={owner:"demo",ownerEmail:"kareem@example.com",emails:["kareem@example.com","eng.ahmed@example.com"],folderName:"Cali Coast · QA-QC"};
   status={lastRun:Date.now()-3*6e4,ok:true};
   if(window.QM_CRM){ crmAll=window.QM_CRM.map((x,i)=>({...x,id:"c"+i})); crm=crmAll; renderCRM(); }
-  events=window.QM_DEMO.map((e,i)=>({...e,id:e.id||"d"+i})); seen=Date.now()-50*6e4; renderAll();
+  events=window.QM_DEMO.map((e,i)=>fixOld({...e,id:e.id||"d"+i})); seen=Date.now()-50*6e4; renderAll();
 }
 if("serviceWorker" in navigator&&!window.QM_DEMO) navigator.serviceWorker.register("sw.js").catch(()=>{});
 boot();

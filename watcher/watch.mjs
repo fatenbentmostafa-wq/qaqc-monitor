@@ -138,8 +138,8 @@ function pathOf(items, id, rootName) {
 const subOf = (items, id, rootName) => { const ps = pathOf(items, id, rootName).split(" / "); return ps[1] || rootName; };
 
 // phone notifications (FCM) to everyone allowed in config/app
-const WHAT = { add: "اتضاف", edit: "اتعدّل", del: "اتمسح", move: "اتنقل" };
-const ICON = { add: "📄", edit: "✏️", del: "🗑️", move: "↔️" };
+const WHAT = { add: "اتضاف", edit: "اتعدّل محتواه", del: "اتمسح", move: "اتنقل لمكان تاني", rename: "اتغيّر اسمه" };
+const ICON = { add: "📄", edit: "📝", del: "🗑️", move: "📦", rename: "🏷️" };
 async function notify(ev) {
   if (!ev.length) return;
   const app = (await db.collection("config").doc("app").get()).data() || {};
@@ -148,12 +148,14 @@ async function notify(ev) {
   if (!toks.length) { console.log("no phones to notify"); return; }
   const msgs = [];
   if (ev.length <= 3) for (const e of ev) msgs.push({
-    title: `${ICON[e.type] || "📄"} ${e.kind === "folder" ? "فولدر " : ""}${WHAT[e.type] || "اتغيّر"}: ${e.name}`,
-    body: [e.path, e.by].filter(Boolean).join(" · ") });
+    title: `${ICON[e.type] || "📄"} ${e.kind === "folder" ? "فولدر " : "ملف "}${WHAT[e.type] || "اتغيّر"}`,
+    body: e.type === "rename" ? `${e.oldName} ← ${e.name}\n${[e.path, e.by].filter(Boolean).join(" · ")}`
+      : e.type === "move" ? `${e.name}\nمن: ${e.from}\nلـ: ${e.path}${e.by ? "\n" + e.by : ""}`
+      : `${e.name}\n${[e.path, e.by].filter(Boolean).join(" · ")}` });
   else {
     const c = k => ev.filter(e => e.type === k).length;
     msgs.push({ title: `🔔 ${ev.length} تغيير جديد في QA-QC`,
-      body: [["add", "إضافة"], ["edit", "تعديل"], ["del", "مسح"], ["move", "نقل"]].filter(([k]) => c(k)).map(([k, l]) => `${l} ${c(k)}`).join(" · ") });
+      body: [["add", "إضافة"], ["edit", "تعديل محتوى"], ["rename", "تغيير اسم"], ["move", "نقل"], ["del", "مسح"]].filter(([k]) => c(k)).map(([k, l]) => `${l} ${c(k)}`).join(" · ") });
   }
   await pushMsgs(msgs, toks);
 }
@@ -215,8 +217,14 @@ async function scanOnce(tok) {
       const parentPath = pathOf(items, x.p, rootName);
       const base = { kind: x.f ? "folder" : "file", name: x.n, path: parentPath, sub: subOf(items, id, rootName), link: x.l, size: x.f ? null : x.s, fid: id };
       if (!o) ev.push({ ...base, type: "add", by: x.cb, at: x.c || now });
-      else if (o.p !== x.p || o.n !== x.n) ev.push({ ...base, type: "move", from: pathOf(old, o.p, rootName) + (o.n !== x.n ? " / " + o.n : ""), by: x.mb, at: x.m || now });
-      else if (!x.f && o.m !== x.m) ev.push({ ...base, type: "edit", by: x.mb, at: x.m || now });
+      else {
+        // each change is its own clear event: renamed / moved / content changed (a file can get more than one)
+        const renamed = o.n !== x.n, moved = o.p !== x.p;
+        const contentChanged = !x.f && (o.s !== x.s || (o.m !== x.m && !renamed && !moved));
+        if (renamed) ev.push({ ...base, type: "rename", oldName: o.n, by: x.mb, at: x.m || now });
+        if (moved) ev.push({ ...base, type: "move", from: pathOf(old, o.p, rootName), by: x.mb, at: x.m || now });
+        if (contentChanged) ev.push({ ...base, type: "edit", oldSize: o.f ? null : o.s, by: x.mb, at: x.m || now });
+      }
     }
     for (const [id, o] of Object.entries(old)) if (!items[id] && !(old[o.p] && !items[o.p])) // skip children of a deleted folder
       ev.push({ type: "del", kind: o.f ? "folder" : "file", name: o.n, path: pathOf(old, o.p, rootName), sub: subOf(old, id, rootName), by: "", at: now, size: o.f ? null : o.s, fid: id });

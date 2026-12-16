@@ -69,8 +69,10 @@ A **read-only notification app**. It watches one Zoho WorkDrive folder and every
 - Snapshot: `private/snap` + `private/snap_N` chunks. The first run only saves the snapshot.
 - Diff → events:
   - a new id → `add` (`created_by`)
-  - a parent or name change → `move`
-  - a modified time change → `edit` (`modified_by`)
+  - a name change → `rename` (`oldName`)
+  - a parent change → `move` (`from` = old folder path)
+  - a size change, or a modified-time change without a rename or move → `edit` (`oldSize`)
+  - Kareem wants each kind stated clearly (اتغيّر اسمه / اتنقل لمكان تاني / اتعدّل محتواه), and one file can get several events. Old `move` events whose `from` = path + « / oldName» are shown as rename (`fixOld`).
   - a missing id → `del` (who is unknown from a listing)
 - Writes `config/status` and `config/app.folderName`. Until it is set up, it exits 0 (no failure emails).
 - Rules publishing: the adminsdk key gets 403 on firebaserules. Kareem must add the IAM role «Firebase Rules Admin» to the `firebase-adminsdk` account; until then he pastes the rules by hand.
