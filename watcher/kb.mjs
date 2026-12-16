@@ -1,0 +1,209 @@
+// Knowledge base + Q&A for QA-QC Monitor.
+// - syncKB(): downloads new/changed files from WorkDrive, extracts their text, keeps it in Firestore kb/{fileId}.
+// - answerQuestions(): answers ask/{id} docs (written by the app) with Claude, using only the files' text.
+// Never prints keys or tokens.
+import { createRequire } from "node:module";
+const require = createRequire(import.meta.url);
+const XLSX = require("xlsx");
+const mammoth = require("mammoth");
+
+const TEXT_CAP = 280000;          // chars kept per file (Firestore docs are max 1 MB; Arabic is 2 bytes/char)
+const PER_SCAN = +(process.env.KB_PER_SCAN || 40);   // files indexed per scan (the first full pass takes a few scans)
+const MAX_SIZE = 25 * 1024 * 1024;
+const MODEL = process.env.QA_MODEL || "claude-sonnet-5-5";
+const SHEET = ["xlsx", "xlsm", "xls", "csv", "ods", "zohosheet"];
+const DOC = ["docx", "zohowriter"];
+const PDF = ["pdf"];
+const TXT = ["txt", "md", "json", "xml"];
+const extOf = n => { const m = /\.([a-z0-9]{1,9})$/i.exec(n || ""); return m ? m[1].toLowerCase() : ""; };
+const supported = n => { const e = extOf(n); return SHEET.includes(e) || DOC.includes(e) || PDF.includes(e) || TXT.includes(e); };
+
+export function makeKB({ db, admin, zget, API, pathOf }) {
+  const kbCol = db.collection("kb"), metaRef = db.collection("private").doc("kbmeta");
+  let meta = null;            // { fileId: modifiedTime } of what is indexed
+  let cache = null;           // { fileId: {n,path,m,by,l,text} } loaded for answering
+
+  async function download(tok, id) {
+    for (const u of [`https://download.zoho.com/v1/workdrive/download/${id}`, `https://workdrive.zoho.com/api/v1/download/${id}`]) {
+      try {
+        const r = await fetch(u, { headers: { Authorization: "Zoho-oauthtoken " + tok } });
+        if (r.ok) return Buffer.from(await r.arrayBuffer());
+      } catch {}
+    }
+    throw new Error("download failed");
+  }
+
+  async function extract(name, buf) {
+    const e = extOf(name);
+    if (SHEET.includes(e)) {
+      const wb = XLSX.read(buf, { type: "buffer", cellDates: true });
+      let out = "";
+      for (const sn of wb.SheetNames) {
+        const csv = XLSX.utils.sheet_to_csv(wb.Sheets[sn], { blankrows: false, strip: true })
+          .split("\n").filter(l => l.replace(/,/g, "").trim()).join("\n");
+        if (csv.trim()) out += `\n### Sheet: ${sn}\n${csv}\n`;
+        if (out.length > TEXT_CAP) break;
+      }
+      return out;
+    }
+    if (DOC.includes(e)) return (await mammoth.extractRawText({ buffer: buf })).value || "";
+    if (PDF.includes(e)) {
+      const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
+      const doc = await pdfjs.getDocument({ data: new Uint8Array(buf), useSystemFonts: true, disableFontFace: true }).promise;
+      let out = "";
+      for (let p = 1; p <= Math.min(doc.numPages, 120) && out.length < TEXT_CAP; p++) {
+        const c = await (await doc.getPage(p)).getTextContent();
+        out += `\n--- page ${p} ---\n` + c.items.map(i => i.str).join(" ");
+      }
+      return out;
+    }
+    return buf.toString("utf8");
+  }
+
+  // index new/changed files, drop removed ones
+  async function syncKB(tok, items, rootName) {
+    if (!meta) meta = (await metaRef.get()).data() || {};
+    const want = Object.entries(items).filter(([, x]) => !x.f && supported(x.n) && x.s <= MAX_SIZE);
+    const todo = want.filter(([id, x]) => meta[id] !== x.m).sort((a, b) => b[1].m - a[1].m).slice(0, PER_SCAN);
+    let done = 0, failed = 0;
+    for (const [id, x] of todo) {
+      try {
+        const text = (await extract(x.n, await download(tok, id))).replace(/[ \t]+/g, " ").slice(0, TEXT_CAP);
+        await kbCol.doc(id).set({ n: x.n, path: pathOf(items, x.p, rootName), m: x.m, by: x.mb || x.cb || "", l: x.l || "", text });
+        if (cache) cache[id] = { n: x.n, path: pathOf(items, x.p, rootName), m: x.m, by: x.mb || "", l: x.l || "", text };
+        done++;
+      } catch (e) {
+        failed++; console.log("kb: skip", x.n, "-", e.message);
+        await kbCol.doc(id).set({ n: x.n, path: pathOf(items, x.p, rootName), m: x.m, by: x.mb || "", l: x.l || "", text: "" });
+      }
+      meta[id] = x.m;
+    }
+    const gone = Object.keys(meta).filter(id => !items[id]);
+    for (const id of gone) { await kbCol.doc(id).delete().catch(() => {}); delete meta[id]; if (cache) delete cache[id]; }
+    if (done || failed || gone.length) await metaRef.set(meta);
+    const left = want.filter(([id, x]) => meta[id] !== x.m).length;
+    console.log(`kb: indexed ${done}, failed ${failed}, removed ${gone.length}, still to index ${left}, total ${want.length}`);
+    await db.collection("config").doc("status").set({ kbTotal: want.length, kbLeft: left }, { merge: true });
+  }
+
+  async function loadCache() {
+    if (cache) return cache;
+    cache = {};
+    for (const d of (await kbCol.get()).docs) cache[d.id] = d.data();
+    return cache;
+  }
+
+  // ---- retrieval: simple keyword scoring over chunks (Arabic/English normalized) ----
+  const norm = s => String(s || "").toLowerCase()
+    .replace(/[ً-ْـ]/g, "").replace(/[أإآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي");
+  const STOP = new Set("في من على الى إلى عن ايه إيه اي ما هو هي اللي الي ده دي كان كام هل و او أو the a of to in is and for what which last آخر اخر".split(" "));
+  const terms = q => [...new Set(norm(q).split(/[^\p{L}\p{N}-]+/u).filter(t => t.length > 1 && !STOP.has(t)))];
+
+  function retrieve(kb, question, budget = 90000) {
+    const ts = terms(question);
+    const chunks = [];
+    for (const [id, d] of Object.entries(kb)) {
+      if (!d.text) continue;
+      const head = `[File: ${d.path} / ${d.n} | modified ${new Date(d.m).toISOString().slice(0, 16).replace("T", " ")} by ${d.by}]`;
+      const nameHit = ts.filter(t => norm(d.n + " " + d.path).includes(t)).length;
+      const lines = d.text.split("\n");
+      // sheet headers repeat in every chunk so rows stay readable
+      let hdr = "";
+      for (let i = 0, k = 0; i < lines.length; k++) {
+        let part = "";
+        while (i < lines.length && part.length < 1800) { const l = lines[i++]; if (/^### Sheet:/.test(l)) hdr = l + "\n" + (lines[i] || ""); part += l + "\n"; }
+        const nt = norm(part);
+        let score = nameHit * 3;
+        for (const t of ts) { const c = nt.split(t).length - 1; if (c) score += 2 + Math.min(c, 8); }
+        score += Math.max(0, 3 - (Date.now() - d.m) / (7 * 864e5));   // newer files a bit higher
+        if (score > 0) chunks.push({ id, score, text: head + (k && hdr && !part.startsWith("### Sheet") ? "\n" + hdr : "") + "\n" + part });
+      }
+    }
+    chunks.sort((a, b) => b.score - a.score);
+    const pick = [], used = new Set(); let size = 0;
+    for (const c of chunks) { if (size + c.text.length > budget) continue; pick.push(c); used.add(c.id); size += c.text.length; if (size > budget * 0.95) break; }
+    return { context: pick.map(c => c.text).join("\n\n"), files: [...used] };
+  }
+
+  function catalog(kb, n = 120) {
+    return Object.values(kb).sort((a, b) => b.m - a.m).slice(0, n)
+      .map(d => `- ${d.path} / ${d.n} (modified ${new Date(d.m).toISOString().slice(0, 10)} by ${d.by})`).join("\n");
+  }
+
+  async function askClaude(system, messages) {
+    const key = process.env.ANTHROPIC_API_KEY;
+    if (!key) throw new Error("no-key");
+    for (let i = 0; i < 3; i++) {
+      const r = await fetch("https://api.anthropic.com/v1/messages", { method: "POST",
+        headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+        body: JSON.stringify({ model: MODEL, max_tokens: 1500, system, messages }) });
+      const j = await r.json().catch(() => ({}));
+      if (r.status === 429 || r.status >= 500) { await new Promise(s => setTimeout(s, 3000 * (i + 1))); continue; }
+      if (!r.ok) throw new Error("Claude API " + r.status + ": " + (j.error?.message || "").slice(0, 150));
+      return (j.content || []).filter(c => c.type === "text").map(c => c.text).join("\n").trim();
+    }
+    throw new Error("Claude API busy");
+  }
+
+  const SYSTEM = `You are the QA/QC assistant inside the «QA-QC Monitor» app of the Cali Coast QA/QC department.
+You ONLY answer questions about the department's files (given below as extracted text) and the folder's recent activity.
+Rules:
+- Answer in Egyptian Arabic, short and clear. Keep building numbers, zone codes, file names and dates exactly as written.
+- Use only the provided file text and activity. If the answer is not there, say clearly that you didn't find it in the files, and suggest which file might have it.
+- When you use a file, mention its name (and sheet if useful) at the end under «المصدر».
+- If several versions of a report exist, prefer the newest file (by modified date) unless asked otherwise.
+- Format for a phone screen: plain text, short lines, "- " for lists, **bold** only for the key value. No tables, no headings.
+- You are read-only: you can't change, send, or delete anything. Politely refuse anything that is not a question about this data.`;
+
+  async function answerOne(doc, items, activity) {
+    const d = doc.data();
+    await doc.ref.update({ status: "working" });
+    const t0 = Date.now();
+    try {
+      const kb = await loadCache();
+      const prev = (await db.collection("ask").where("uid", "==", d.uid).get()).docs
+        .map(x => x.data()).filter(x => x.status === "done" && x.at && d.at && x.at.toMillis() < d.at.toMillis())
+        .sort((a, b) => a.at.toMillis() - b.at.toMillis()).slice(-3);
+      const { context, files } = retrieve(kb, d.q + " " + prev.map(p => p.q).join(" "));
+      const user = `Today: ${new Date().toISOString().slice(0, 16).replace("T", " ")} (Cairo is UTC+2)
+Indexed files: ${Object.keys(kb).length}
+
+## Recent folder activity (newest first)
+${activity}
+
+## Newest files in the folder
+${catalog(kb)}
+
+## Relevant extracted file text
+${context || "(nothing matched the question)"}
+
+## Question
+${d.q}`;
+      const messages = [];
+      for (const p of prev) { messages.push({ role: "user", content: p.q }); messages.push({ role: "assistant", content: p.a || "…" }); }
+      messages.push({ role: "user", content: user });
+      const a = await askClaude(SYSTEM, messages);
+      const src = files.slice(0, 6).map(id => ({ n: kb[id].n, l: kb[id].l || "" }));
+      await doc.ref.update({ status: "done", a, src, ms: Date.now() - t0, doneAt: admin.firestore.FieldValue.serverTimestamp() });
+      console.log(`answered in ${Date.now() - t0} ms using ${files.length} files`);
+    } catch (e) {
+      const msg = e.message === "no-key" ? "المساعد لسه مش متفعّل — ناقص مفتاح Claude (ANTHROPIC_API_KEY)." : "حصلت مشكلة وأنا بدوّر، جرّب تاني بعد شوية.";
+      console.log("answer failed:", e.message);
+      await doc.ref.update({ status: "error", a: msg });
+    }
+  }
+
+  async function recentActivity() {
+    const q = await db.collection("events").orderBy("at", "desc").limit(40).get();
+    return q.docs.map(d => { const e = d.data(); return `- ${e.at.toDate().toISOString().slice(0, 16).replace("T", " ")} ${e.type} ${e.kind} «${e.name}» in ${e.path} by ${e.by || "?"}`; }).join("\n");
+  }
+
+  async function answerPending(items) {
+    const q = await db.collection("ask").where("status", "==", "new").limit(10).get();
+    if (q.empty) return;
+    const act = await recentActivity();
+    for (const d of q.docs) await answerOne(d, items, act);
+  }
+
+  return { syncKB, answerPending };
+}

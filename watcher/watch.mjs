@@ -3,6 +3,7 @@
 // Never prints tokens or keys.
 import admin from "firebase-admin";
 import { readFileSync } from "node:fs";
+import { makeKB } from "./kb.mjs";
 const CONF = JSON.parse(readFileSync(new URL("./config.json", import.meta.url), "utf8"));
 
 const ACC = process.env.ZOHO_ACCOUNTS || "https://accounts.zoho.com";
@@ -192,7 +193,7 @@ async function backfillDeletes(tok) {
   }
 }
 
-let snapMem = null;   // last snapshot kept in memory between scans of this run
+let snapMem = null, rootMem = "";   // last snapshot kept in memory between scans of this run
 async function scanOnce(tok) {
   trashMap = null;
   const { rootName, items } = await listTree(tok);
@@ -218,9 +219,10 @@ async function scanOnce(tok) {
     for (const e of ev.slice(i, i + 400)) b.set(db.collection("events").doc(), { ...e, at: admin.firestore.Timestamp.fromMillis(Math.min(e.at, now)) });
     await b.commit();
   }
-  await saveSnap(items); snapMem = items;
+  await saveSnap(items); snapMem = items; rootMem = rootName;
   try { await notify(ev); } catch (e) { console.log("push failed:", e.message); }
   try { await backfillDeletes(tok); } catch (e) { console.log("backfill failed:", e.message); }
+  try { await KB.syncKB(tok, items, rootName); } catch (e) { console.log("kb sync failed:", e.message); }
   await db.collection("config").doc("app").set({ folderName: rootName }, { merge: true });
   await setStatus(true);
   console.log(`events written: ${ev.length}`);
@@ -235,11 +237,14 @@ async function main() {
   let tok = await zohoToken(), tokAt = Date.now();
   if (!ROOT) ROOT = await findRoot(tok);
   await statusRef.set({ liveUntil: admin.firestore.Timestamp.fromMillis(end) }, { merge: true });
-  let want = true, lastScan = 0, lastReq = start;
+  globalThis.KB = makeKB({ db, admin, zget, API, pathOf });
+  let want = true, lastScan = 0, lastReq = start, wantAsk = true;
+  const unsubAsk = db.collection("ask").where("status", "==", "new").onSnapshot(q => { if (!q.empty) wantAsk = true; }, e => console.log("ask listen failed:", e.message));
   const unsub = db.collection("tokens").where("refreshAt", ">", admin.firestore.Timestamp.fromMillis(start)).onSnapshot(q => {
     for (const d of q.docs) { const t = d.get("refreshAt")?.toMillis?.() || 0; if (t > lastReq) { lastReq = t; want = true; console.log("refresh asked"); } }
   }, e => console.log("listen failed:", e.message));
   while (Date.now() < end) {
+    if (wantAsk && snapMem) { wantAsk = false; try { await KB.answerPending(snapMem); } catch (e) { console.log("answers failed:", e.message); } }
     if (want || Date.now() - lastScan >= SCAN_EVERY * 60000) {
       want = false;
       if (Date.now() - tokAt > 45 * 60000) { tok = await zohoToken(); tokAt = Date.now(); }
@@ -249,7 +254,7 @@ async function main() {
     }
     await new Promise(r => setTimeout(r, 3000));
   }
-  unsub();
+  unsub(); unsubAsk();
 }
 
 main().then(() => process.exit(0)).catch(async e => {

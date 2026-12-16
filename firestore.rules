@@ -22,6 +22,13 @@ service cloud.firestore {
     match /events/{id} {
       allow read: if member();
     }
+    // questions to the assistant: each person writes and reads only their own; answers come from the watcher
+    match /ask/{id} {
+      allow create: if member() && request.resource.data.uid == request.auth.uid
+        && request.resource.data.status == 'new'
+        && request.resource.data.q is string && request.resource.data.q.size() > 0 && request.resource.data.q.size() < 2000;
+      allow read, delete: if member() && resource.data.uid == request.auth.uid;
+    }
     // each person keeps their own phone's notification token
     match /tokens/{uid} {
       allow read, write: if member() && request.auth.uid == uid;

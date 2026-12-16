@@ -46,6 +46,12 @@ A **read-only notification app**. It watches one Zoho WorkDrive folder and every
   - The signing key is made once by `android-app/scripts/keystore.mjs` and kept in Firestore `private/keystore` (alias `qaqc`).
   - SHA-1 `71:03:3F:D0:A5:5F:89:D7:B1:9F:EB:BB:FD:44:59:CE:8C:50:49:16` must be in the Firebase Android app for Google sign-in.
   - Push uses `@capacitor-firebase/messaging`; the token is saved in `tokens/{uid}`, and the watcher's `notify()` sends via FCM.
+- **🤖 Assistant (Q&A only)**: `watcher/kb.mjs`.
+  - `syncKB` downloads new/changed xlsx/csv/pdf/docx/txt files (`KB_PER_SCAN`=40 per scan, newest first) and keeps their text in `kb/{fileId}`. What's already indexed is tracked in `private/kbmeta`; progress shows in `config/status.kbTotal/kbLeft`.
+  - The app writes `ask/{id}` = `{uid,email,q,status:"new",at}`. The watcher listens to `status=="new"` and answers with Claude (`QA_MODEL`, default `claude-sonnet-5-5`; secret `ANTHROPIC_API_KEY`, added by Kareem).
+  - Retrieval is keyword-scored chunks (Arabic normalized) plus recent activity plus a newest-files catalog, along with the user's last 3 Q&As.
+  - Answers go to `{status:"done", a, src:[{n,l}]}`.
+  - Rules: each person creates, reads and deletes only their own `ask` docs.
 - Snapshot: `private/snap` + `private/snap_N` chunks. The first run only saves the snapshot.
 - Diff → events:
   - a new id → `add` (`created_by`)

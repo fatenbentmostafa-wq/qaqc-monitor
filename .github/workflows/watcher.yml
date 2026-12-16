@@ -26,13 +26,14 @@ jobs:
         with:
           node-version: 22
       - name: Install
-        run: npm install --no-save --no-audit --no-fund firebase-admin@12
+        run: npm install --no-save --no-audit --no-fund firebase-admin@12 xlsx@0.18.5 mammoth@1 pdfjs-dist@4
       - name: Watch
         env:
           SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
           ZOHO_CLIENT_ID: ${{ secrets.ZOHO_CLIENT_ID }}
           ZOHO_CLIENT_SECRET: ${{ secrets.ZOHO_CLIENT_SECRET }}
           ZOHO_GRANT_CODE: ${{ secrets.ZOHO_GRANT_CODE }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: |
           if [ -z "$SA" ]; then echo "::error::Secret FIREBASE_SERVICE_ACCOUNT is missing"; exit 1; fi
           umask 077
