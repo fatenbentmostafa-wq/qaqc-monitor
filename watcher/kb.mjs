@@ -131,24 +131,37 @@ export function makeKB({ db, admin, zget, API, pathOf }) {
   }
 
   // Free option: Google Gemini (key from aistudio.google.com, no card). The model is picked from the live list.
-  let geminiModel = process.env.GEMINI_MODEL || "";
-  async function pickGemini(key) {
-    if (geminiModel) return geminiModel;
+  // Model names change often (gemini-4-hydrogen, …-flash, …-neon). Take the live list, drop special-purpose models,
+  // and keep a ranked list to fall back on if one is refused (not on the free tier, quota, removed).
+  let geminiModels = null;
+  async function geminiList(key) {
+    if (geminiModels) return geminiModels;
+    const fixed = (process.env.GEMINI_MODEL || "").trim();
+    let names = [];
     try {
-      const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models?pageSize=200", { headers: { "x-goog-api-key": key } });
+      const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models?pageSize=300", { headers: { "x-goog-api-key": key } });
       const j = await r.json();
-      const ok = (j.models || []).filter(m => (m.supportedGenerationMethods || []).includes("generateContent"))
+      names = (j.models || []).filter(m => (m.supportedGenerationMethods || []).includes("generateContent"))
         .map(m => m.name.replace(/^models\//, ""))
-        .filter(n => /^gemini-[\d.]+-flash$/.test(n) || /^gemini-[\d.]+-flash-latest$/.test(n) || n === "gemini-flash-latest");
-      const ver = n => parseFloat((/gemini-([\d.]+)/.exec(n) || [0, 0])[1]) || 0;
-      ok.sort((a, b) => ver(b) - ver(a));
-      geminiModel = ok[0] || "gemini-flash-latest";
-    } catch { geminiModel = "gemini-flash-latest"; }
-    console.log("gemini model:", geminiModel);
-    return geminiModel;
+        .filter(n => /^gemini/.test(n) && !/embed|image|imagen|tts|live|audio|vision|aqa|robotics|computer|preview-\d\d-\d\d|exp/.test(n));
+    } catch {}
+    const ver = n => parseFloat((/gemini-([\d.]+)/.exec(n) || [0, 0])[1]) || 0;
+    const rank = n => (/flash/.test(n) && !/lite/.test(n) ? 0 : /hydrogen|neon/.test(n) ? 1 : /lite/.test(n) ? 2 : /pro/.test(n) ? 4 : 3);
+    names.sort((a, b) => rank(a) - rank(b) || ver(b) - ver(a) || a.length - b.length);
+    geminiModels = [...new Set([fixed, ...names, "gemini-flash-latest", "gemini-4-hydrogen"].filter(Boolean))].slice(0, 8);
+    console.log("gemini models to try:", geminiModels.join(", "));
+    return geminiModels;
   }
+  async function pickGemini(key) { return (await geminiList(key))[0]; }
   async function askGemini(key, system, messages) {
-    const model = await pickGemini(key);
+    let lastErr;
+    for (const model of await geminiList(key)) {
+      try { const t = await askGeminiModel(key, model, system, messages); if (model !== geminiModels[0]) geminiModels = [model, ...geminiModels.filter(m => m !== model)]; return t; }
+      catch (e) { lastErr = e; if (!/model-refused/.test(e.message)) throw e; console.log("gemini model refused:", model, e.message.slice(0, 120)); }
+    }
+    throw lastErr || new Error("no gemini model");
+  }
+  async function askGeminiModel(key, model, system, messages) {
     const body = { systemInstruction: { parts: [{ text: system }] },
       contents: messages.map(m => ({ role: m.role === "assistant" ? "model" : "user", parts: [{ text: m.content }] })),
       generationConfig: { maxOutputTokens: 2000, temperature: 0.2 } };
@@ -157,12 +170,14 @@ export function makeKB({ db, admin, zget, API, pathOf }) {
         headers: { "x-goog-api-key": key, "content-type": "application/json" }, body: JSON.stringify(body) });
       const j = await r.json().catch(() => ({}));
       if (r.status === 429 || r.status >= 500) { await new Promise(s => setTimeout(s, 8000 * (i + 1))); continue; }
+      if (r.status === 404 || r.status === 403 || (r.status === 400 && /model|not supported|free tier/i.test(j.error?.message || ""))) throw new Error("model-refused " + r.status + ": " + (j.error?.message || "").slice(0, 120));
       if (!r.ok) throw new Error("Gemini " + r.status + ": " + (j.error?.message || "").slice(0, 150));
       const t = (j.candidates?.[0]?.content?.parts || []).map(p => p.text || "").join("").trim();
       if (!t) throw new Error("Gemini empty answer (" + (j.candidates?.[0]?.finishReason || "?") + ")");
       return t;
     }
     throw new Error("Gemini busy (free limit) — try again in a minute");
+    // (if every retry was 429 the caller shows «جرّب تاني بعد دقيقة»)
   }
 
   // voice question → text (Gemini understands audio)
