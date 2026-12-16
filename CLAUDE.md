@@ -49,7 +49,12 @@ A **read-only notification app**. It watches one Zoho WorkDrive folder and every
 - **🤖 Assistant (Q&A only)**: `watcher/kb.mjs`.
   - `syncKB` downloads new/changed xlsx/csv/pdf/docx/txt files (`KB_PER_SCAN`=40 per scan, newest first) and keeps their text in `kb/{fileId}`. What's already indexed is tracked in `private/kbmeta`; progress shows in `config/status.kbTotal/kbLeft`.
   - The app writes `ask/{id}` = `{uid,email,q,status:"new",at}`. The watcher listens to `status=="new"` and answers with **Google Gemini, free tier** (secret `GEMINI_API_KEY` from aistudio.google.com, added by Kareem; the newest `gemini-X-flash` is picked from the live model list, overridable with `GEMINI_MODEL`). Free-tier content may be used by Google to improve its products (Kareem was told). If he ever adds `ANTHROPIC_API_KEY` and no Gemini key, it uses Claude (`QA_MODEL`).
-  - **Two separate assistants (Kareem's choice)**:
+  - **v18 — Claude leads (Kareem's final choice)**:
+    - One header icon ✳ opens the Claude chat. `leadAnswer()` runs a Claude tool-use loop (≤6 steps, `claude-haiku-5-5`) with the tools `search_files` (18k chars), `ask_gemini` (Gemini reads ~120k chars and answers Claude's sub-question; Claude checks it), `recent_activity`, `crm_list`, `save_memory`, and `forget_memory`.
+    - **Memory** lives in Firestore `memory/{id}` `{text,by,at}` and is written only by the watcher; it is shown to Claude in every system prompt, and the count is in `config/status.memCount`.
+    - When Claude has no key, no credits, or errors, Gemini answers with the note «ℹ️ Claude مش متاح دلوقتي…». Verified Dec 16 (no key yet → Gemini fallback OK).
+    - Answer tags: ✳ Claude / ✳ Claude · استعان بـ ✦ Gemini / ✦ Gemini.
+  - (v17, replaced) **Two separate assistants**:
     - Two header icons: ✳ orange = Claude, ✦ blue = Gemini (`data-ai`, `openChat(engine)`). Each has its own conversation (`ask.want` = claude|gemini, `pickAsks()`), colour, and history used for follow-ups.
     - The watcher answers `want:"claude"` with Claude only; with no key or no credits it says «جرّب أيقونة Gemini». `want:"gemini"` gets Gemini only.
     - Old asks without `want` count as Gemini and still use Claude→Gemini fallback.
