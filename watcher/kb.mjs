@@ -241,7 +241,15 @@ export function makeKB({ db, admin, zget, API, pathOf }) {
     throw new Error("Claude API busy");
   }
   let lastEngine = "";
-  async function askClaude(system, messages) {
+  async function askClaude(system, messages, want) {
+    if (want === "claude") {                        // Claude chat: Claude only
+      const ck = await claudeKey(); if (!ck) throw new Error("no-claude-key");
+      const t0 = Date.now(); const a = await askAnthropic(ck, system, messages); lastEngine = "claude"; console.log(`claude: ok in ${Date.now() - t0} ms`); await markEngine("claude", ""); return a;
+    }
+    if (want === "gemini") {                        // Gemini chat: Gemini only
+      const gk = process.env.GEMINI_API_KEY; if (!gk) throw new Error("no-key");
+      const a = await askGemini(gk, system, messages); lastEngine = "gemini"; return a;
+    }
     const ck = await claudeKey();
     if (ck) {
       try { const t0 = Date.now(); const a = await askAnthropic(ck, system, messages); lastEngine = "claude"; console.log(`claude: ok in ${Date.now() - t0} ms`); await markEngine("claude", ""); return a; }
@@ -285,7 +293,7 @@ Rules:
     try {
       const kb = await loadCache();
       const prev = (await db.collection("ask").where("uid", "==", d.uid).get()).docs
-        .map(x => x.data()).filter(x => x.status === "done" && x.at && d.at && x.at.toMillis() < d.at.toMillis())
+        .map(x => x.data()).filter(x => x.status === "done" && (x.want || "gemini") === (d.want || "gemini") && x.at && d.at && x.at.toMillis() < d.at.toMillis())
         .sort((a, b) => a.at.toMillis() - b.at.toMillis()).slice(-3);
       const { context, files } = retrieve(kb, d.q + " " + prev.map(p => p.q).join(" "));
       const user = `Today: ${new Date().toISOString().slice(0, 16).replace("T", " ")} (Cairo is UTC+2)
@@ -305,14 +313,16 @@ ${d.q}`;
       const messages = [];
       for (const p of prev) { messages.push({ role: "user", content: p.q }); messages.push({ role: "assistant", content: p.a || "…" }); }
       messages.push({ role: "user", content: user });
-      const a = await askClaude(SYSTEM, messages);
+      const a = await askClaude(SYSTEM, messages, d.want);
       // show the files the answer actually names; else the best-matching few
       const named = Object.keys(kb).filter(id => kb[id].n && a.includes(kb[id].n.replace(/\.[a-z0-9]+$/i, "")));
       const src = (named.length ? named : files.slice(0, 3)).slice(0, 5).map(id => ({ n: kb[id].n, l: kb[id].l || "" }));
       await doc.ref.update({ status: "done", a, src, ms: Date.now() - t0, engine: lastEngine, doneAt: admin.firestore.FieldValue.serverTimestamp() });
       console.log(`answered in ${Date.now() - t0} ms using ${files.length} files`);
     } catch (e) {
-      const msg = e.message === "no-key" ? "المساعد لسه مش متفعّل — ناقص مفتاح الذكاء الاصطناعي (GEMINI_API_KEY)."
+      const msg = e.message === "no-claude-key" ? "Claude لسه مش متفعّل — الأدمن يحط مفتاح Claude من ☰ «🤖 مخ المساعد». لحد ما يتحط، اسأل من أيقونة Gemini 🔵."
+        : /^Claude API/.test(e.message) ? "Claude مش متاح دلوقتي" + (/credit|billing|balance/i.test(e.message) ? " (الرصيد خلص)" : "") + " — جرّب تسأل من أيقونة Gemini 🔵."
+        : e.message === "no-key" ? "المساعد لسه مش متفعّل — ناقص مفتاح الذكاء الاصطناعي (GEMINI_API_KEY)."
         : /busy|429/.test(e.message) ? "المساعد عليه ضغط دلوقتي (الحد المجاني) — جرّب تاني بعد دقيقة." : "حصلت مشكلة وأنا بدوّر، جرّب تاني بعد شوية.";
       console.log("answer failed:", e.message);
       await doc.ref.update({ status: "error", a: msg });

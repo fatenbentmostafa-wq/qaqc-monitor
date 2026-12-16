@@ -116,6 +116,11 @@ html.locked,html.locked body{overflow:hidden;height:100%;overscroll-behavior:non
 .gate .msg{color:var(--del);text-align:center;font-size:13px;min-height:18px;margin-top:8px}
 .or{display:flex;align-items:center;gap:10px;color:var(--mute);font-size:12px;margin:14px 0 6px}
 .or:before,.or:after{content:"";flex:1;height:1px;background:var(--line)}
+.ai-btn span{font-size:20px;font-weight:900;line-height:1}
+.ai-claude{background:#D9775722;border-color:#D9775766} .ai-claude span{color:#E8875F}
+.ai-gemini{background:#4F8DF522;border-color:#4F8DF566} .ai-gemini span{background:linear-gradient(135deg,#4F8DF5,#A970FF);-webkit-background-clip:text;background-clip:text;color:transparent}
+.chat.claude .chat-top{border-bottom-color:#D9775766} .chat.claude #chatTitle{color:#E8875F} .chat.claude .msg.q{background:#E8875F;color:#1A0A00} .chat.claude #chatSend{background:#E8875F}
+.chat.gemini .chat-top{border-bottom-color:#4F8DF566} .chat.gemini #chatTitle{color:#7AA8FF} .chat.gemini .msg.q{background:#4F8DF5;color:#fff} .chat.gemini #chatSend{background:#4F8DF5;color:#fff}
 .chat{position:fixed;inset:0;z-index:25;background:var(--bg);display:flex;flex-direction:column;overscroll-behavior:contain}
 .chat-body{overscroll-behavior:contain}
 .chat-top{display:flex;align-items:center;gap:10px;padding:calc(env(safe-area-inset-top) + 10px) 14px 10px;border-bottom:1px solid var(--line)}
@@ -168,7 +173,8 @@ html.locked,html.locked body{overflow:hidden;height:100%;overscroll-behavior:non
       <div class="logo">QC</div>
       <div><h1>QA-QC Monitor</h1><small id="folderName">فولدر الجودة</small></div>
       <div class="sp"></div>
-      <button class="icon-btn" id="askBtn" title="اسأل المساعد">🤖</button>
+      <button class="icon-btn ai-btn ai-claude" data-ai="claude" title="اسأل Claude"><span>✳</span></button>
+      <button class="icon-btn ai-btn ai-gemini" data-ai="gemini" title="اسأل Gemini"><span>✦</span></button>
       <button class="icon-btn" id="refresh" title="حدّث دلوقتي">🔄</button>
       <button class="icon-btn" id="readAll" title="علّم الكل مقروء">🔔<span class="badge hide" id="unread">0</span></button>
       <button class="icon-btn" id="menuBtn" title="القايمة">☰</button>
@@ -200,7 +206,7 @@ html.locked,html.locked body{overflow:hidden;height:100%;overscroll-behavior:non
 </div>
 
 <div class="chat hide" id="chat">
-  <div class="chat-top"><button class="icon-btn" id="chatClose">✕</button><div><b>🤖 مساعد QA-QC</b><small id="chatSub">بيرد من ملفات الفولدر</small></div><button class="icon-btn" id="chatClear" title="امسح المحادثة">🧹</button></div>
+  <div class="chat-top"><button class="icon-btn" id="chatClose">✕</button><div><b id="chatTitle">مساعد QA-QC</b><small id="chatSub">بيرد من ملفات الفولدر</small></div><button class="icon-btn" id="chatClear" title="امسح المحادثة">🧹</button></div>
   <div class="chat-body" id="chatBody"></div>
   <div class="rec hide" id="recBar"><span class="rdot"></span><span id="recTxt">بسمعك… اتكلم</span><button id="recStop">✓ ابعت</button><button id="recCancel">✕</button></div>
   <div class="chat-in"><button id="chatMic" title="اسأل بصوتك">🎤</button><textarea id="chatQ" rows="1" placeholder="اسأل عن أي حاجة في الملفات…"></textarea><button id="chatSend">➤</button></div>
@@ -382,7 +388,7 @@ function openMenu(){
   const ai=myTok.ai||{};
   if(isOwner()){
     const eng=status.aiEngine==="claude"?"✅ شغال على Claude دلوقتي":status.aiEngine==="gemini"&&ai.claudeKey?"⚠️ Claude مش شغال — المساعد شغال على Gemini المجاني"+(status.aiClaudeError?` (${esc(String(status.aiClaudeError).slice(0,60))})`:""):"المساعد شغال على Gemini المجاني";
-    h+=`<h3 style="margin-top:18px">🤖 مخ المساعد: Claude</h3><p class="sub">لو حطيت مفتاح Claude، المساعد هيستخدمه الأول (أسرع وأدق). ولو Claude وقف لأي سبب، بيكمّل لوحده على Gemini المجاني.</p>
+    h+=`<h3 style="margin-top:18px">✳ مفتاح Claude</h3><p class="sub">ده اللي بيشغّل أيقونة Claude البرتقاني فوق. أيقونة Gemini الأزرق شغالة لوحدها ببلاش.</p>
     <details style="margin-bottom:8px"><summary style="color:var(--acc2);font-size:13px">إزاي أجيب مفتاح Claude؟</summary>
     <ol style="font-size:13px;color:var(--mute);line-height:1.9;padding-right:18px;margin:8px 0">
       <li>افتح <a href="https://console.anthropic.com" target="_blank" rel="noopener" style="color:var(--acc2)">Claude Console</a> وادخل بنفس إيميل حساب Claude بتاعك.</li>
@@ -538,7 +544,7 @@ $("#crmFeed").addEventListener("click",e=>{
 });
 
 /* ---------- assistant chat ---------- */
-let asks=[], askUnsub=null;
+let asks=[], asksAll=[], askUnsub=null, chatEngine="gemini";
 const SUGG=["آخر مبنى اتبعت للـ CRM إيه؟","إيه اللي اترفع على الفولدر النهارده؟","كام مبنى خلص مرحلة العزل؟","فين آخر تقرير Insulation Monitoring؟"];
 function renderChat(){
   const b=$("#chatBody");
@@ -557,21 +563,25 @@ function renderChat(){
 function listenAsks(){
   if(askUnsub||!db||!me) return;
   askUnsub=db.collection("ask").where("uid","==",me.uid).onSnapshot(q=>{
-    asks=q.docs.map(d=>({id:d.id,...d.data()})).map(x=>({...x,t:x.at&&x.at.toMillis?x.at.toMillis():Date.now()})).sort((a,b)=>a.t-b.t).slice(-40);
-    renderChat();
+    asksAll=q.docs.map(d=>({id:d.id,...d.data()})).map(x=>({...x,t:x.at&&x.at.toMillis?x.at.toMillis():Date.now()})).sort((a,b)=>a.t-b.t);
+    pickAsks(); renderChat();
   },()=>{});
 }
-function openChat(){
+function pickAsks(){ asks=asksAll.filter(x=>(x.want||"gemini")===chatEngine).slice(-40); }
+function openChat(engine){
   if(!me) return toast("سجّل دخول الأول");
-  $("#chat").classList.remove("hide"); pushLayer("chat"); lockBg(); listenAsks(); renderChat();
+  chatEngine=engine==="claude"?"claude":"gemini"; pickAsks();
+  const c=$("#chat"); c.classList.remove("claude","gemini"); c.classList.add(chatEngine);
+  $("#chatTitle").textContent=chatEngine==="claude"?"✳ Claude":"✦ Gemini";
+  c.classList.remove("hide"); pushLayer("chat"); lockBg(); listenAsks(); renderChat();
   const kb=status.kbTotal?` · فاهم ${status.kbTotal-(status.kbLeft||0)} من ${status.kbTotal} ملف`:"";
-  $("#chatSub").textContent="بيرد من ملفات الفولدر"+kb;
+  $("#chatSub").textContent=(chatEngine==="claude"?"Claude · بيرد من ملفات الفولدر":"Gemini المجاني · بيرد من ملفات الفولدر")+kb;
 }
 async function sendAsk(text){
   const q=(text||$("#chatQ").value).trim(); if(!q) return;
-  if(window.QM_DEMO){ asks.push({q,status:"done",a:"(ده عرض تجريبي)",t:Date.now()}); renderChat(); $("#chatQ").value=""; return; }
+  if(window.QM_DEMO){ asksAll.push({q,want:chatEngine,status:"done",a:"(ده عرض تجريبي)",engine:chatEngine,t:Date.now()}); pickAsks(); renderChat(); $("#chatQ").value=""; return; }
   $("#chatQ").value="";
-  try{ await db.collection("ask").add({uid:me.uid,email:(me.email||"").toLowerCase(),q,status:"new",at:fb.firestore.FieldValue.serverTimestamp()}); }
+  try{ await db.collection("ask").add({uid:me.uid,email:(me.email||"").toLowerCase(),q,want:chatEngine,status:"new",at:fb.firestore.FieldValue.serverTimestamp()}); }
   catch(e){ toast("السؤال ماوصلش — اتأكد من النت"); $("#chatQ").value=q; }
 }
 /* voice: browser speech-to-text when available (Chrome), else record and let the server transcribe (Android app) */
@@ -612,7 +622,7 @@ function finishVoice(send){
     if(blob.size<1500) return toast("التسجيل قصير أوي");
     if(blob.size>650000) return toast("التسجيل طويل — خليه أقل من دقيقة");
     const b64=await new Promise(res=>{ const fr=new FileReader(); fr.onload=()=>res(String(fr.result).split(",")[1]||""); fr.readAsDataURL(blob); });
-    try{ await db.collection("ask").add({uid:me.uid,email:(me.email||"").toLowerCase(),q:"🎤 رسالة صوتية",audio:b64,mime:(r.mimeType||"audio/webm").split(";")[0],status:"new",at:fb.firestore.FieldValue.serverTimestamp()}); }
+    try{ await db.collection("ask").add({uid:me.uid,email:(me.email||"").toLowerCase(),q:"🎤 رسالة صوتية",want:chatEngine,audio:b64,mime:(r.mimeType||"audio/webm").split(";")[0],status:"new",at:fb.firestore.FieldValue.serverTimestamp()}); }
     catch(e){ toast("الرسالة ماوصلتش — اتأكد من النت"); }
   };
   try{ r.stop(); }catch(e){ stopStream(); recUI(false); }
@@ -620,7 +630,7 @@ function finishVoice(send){
 $("#chatMic").addEventListener("click",()=>{ if(rec||srObj) finishVoice(true); else startVoice(); });
 $("#recStop").addEventListener("click",()=>finishVoice(true));
 $("#recCancel").addEventListener("click",()=>finishVoice(false));
-$("#askBtn").addEventListener("click",openChat);
+document.querySelectorAll("[data-ai]").forEach(b=>b.addEventListener("click",()=>openChat(b.dataset.ai)));
 $("#chatClose").addEventListener("click",()=>closeLayer("chat"));
 $("#chatSend").addEventListener("click",()=>sendAsk());
 $("#chatQ").addEventListener("keydown",e=>{ if(e.key==="Enter"&&!e.shiftKey){ e.preventDefault(); sendAsk(); } });
@@ -629,7 +639,7 @@ $("#chatBody").addEventListener("click",e=>{ const b=e.target.closest("[data-s]"
 $("#chatClear").addEventListener("click",async()=>{
   if(!asks.length) return;
   for(const x of asks) if(x.id) db.collection("ask").doc(x.id).delete().catch(()=>{});
-  asks=[]; renderChat(); toast("اتمسحت المحادثة");
+  const gone=new Set(asks.map(x=>x.id)); asksAll=asksAll.filter(x=>!gone.has(x.id)); asks=[]; renderChat(); toast("اتمسحت المحادثة");
 });
 
 /* ---------- native (Android app) ---------- */

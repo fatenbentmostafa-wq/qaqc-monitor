@@ -49,7 +49,11 @@ A **read-only notification app**. It watches one Zoho WorkDrive folder and every
 - **🤖 Assistant (Q&A only)**: `watcher/kb.mjs`.
   - `syncKB` downloads new/changed xlsx/csv/pdf/docx/txt files (`KB_PER_SCAN`=40 per scan, newest first) and keeps their text in `kb/{fileId}`. What's already indexed is tracked in `private/kbmeta`; progress shows in `config/status.kbTotal/kbLeft`.
   - The app writes `ask/{id}` = `{uid,email,q,status:"new",at}`. The watcher listens to `status=="new"` and answers with **Google Gemini, free tier** (secret `GEMINI_API_KEY` from aistudio.google.com, added by Kareem; the newest `gemini-X-flash` is picked from the live model list, overridable with `GEMINI_MODEL`). Free-tier content may be used by Google to improve its products (Kareem was told). If he ever adds `ANTHROPIC_API_KEY` and no Gemini key, it uses Claude (`QA_MODEL`).
-  - **Claude first, Gemini fallback**:
+  - **Two separate assistants (Kareem's choice)**:
+    - Two header icons: ✳ orange = Claude, ✦ blue = Gemini (`data-ai`, `openChat(engine)`). Each has its own conversation (`ask.want` = claude|gemini, `pickAsks()`), colour, and history used for follow-ups.
+    - The watcher answers `want:"claude"` with Claude only; with no key or no credits it says «جرّب أيقونة Gemini». `want:"gemini"` gets Gemini only.
+    - Old asks without `want` count as Gemini and still use Claude→Gemini fallback.
+  - (Legacy fallback) **Claude first, Gemini fallback**:
     - The owner pastes a Claude API key in menu ☰ «🤖 مخ المساعد: Claude». It is stored in his own `tokens/{owner}.ai={claudeKey,on}`, readable only by him.
     - `askClaude()` tries `claude-haiku-5-5` with it first. On any failure (no credits, plan stopped…) it falls back to free Gemini automatically.
     - `config/status.aiEngine`/`aiClaudeError` show in the menu, and each answer shows 🟠 Claude / 🔵 Gemini (`ask.engine`).
