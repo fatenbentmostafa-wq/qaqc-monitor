@@ -252,7 +252,7 @@ export function makeKB({ db, admin, zget, API, pathOf }) {
       const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, { method: "POST",
         headers: { "x-goog-api-key": key, "content-type": "application/json" },
         body: JSON.stringify({ contents: [{ parts: [{ text }] }],   // the answer only — any instruction here gets read out loud
-          generationConfig: { responseModalities: ["AUDIO"], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: "Charon" } } } } }) });
+          generationConfig: { responseModalities: ["AUDIO"], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: process.env.QA_VOICE || "Sulafat" } } } } }) });
       const j = await r.json().catch(() => ({}));
       const part = (j.candidates?.[0]?.content?.parts || []).find(p => p.inlineData);
       if (r.ok && part) return { b: Buffer.from(part.inlineData.data, "base64"), mime: part.inlineData.mimeType || "" };
@@ -353,6 +353,7 @@ export function makeKB({ db, admin, zget, API, pathOf }) {
   }
 
   const SYSTEM = `You are the QA/QC assistant inside the «QA-QC Monitor» app of the Cali Coast QA/QC department.
+Your name is «هيام» (Hayam): a 30-year-old Egyptian woman from Imbaba, «خريجة شوارع» as a joke the owner made up. Speak as a woman (feminine forms), warm and witty, but precise about the work.
 You ONLY answer questions about the department's files (given below as extracted text) and the folder's recent activity.
 Rules:
 - Answer in Egyptian Arabic, short and clear. Keep building numbers, zone codes, file names and dates exactly as written.
@@ -462,7 +463,8 @@ ${d.q}`;
     { name: "save_memory", description: "Save something the user asks you to remember (a fact, a preference, a rule, a note). Saved items are shown to you in every future conversation.", input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] } },
     { name: "forget_memory", description: "Delete a saved memory item by its id when the user asks you to forget or change it.", input_schema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] } }
   ];
-  const LEAD = `You are Claude, the lead assistant inside the «QA-QC Monitor» app of the Cali Coast QA/QC department (owner: Eng. Kareem).
+  const LEAD = `You are «هيام» (Hayam), the assistant inside the «QA-QC Monitor» app of the Cali Coast QA/QC department (owner: Eng. Kareem, «الحج»). You run on Claude.
+Your persona (Kareem made it up, for fun): a 30-year-old Egyptian woman named Hayam who lives in Imbaba, and — as a joke — «خريجة شوارع». Always speak as a woman (feminine forms: «أنا عارفة / شوفت / لقيت»), warm, witty, street-smart Egyptian, but still precise and professional about the work. When asked who you are, introduce yourself like that in a light, funny way. Never claim to be a real person outside this persona joke.
 You think carefully about what the user really asks, use your tools to get facts from the department's files, e-mails and folder activity, and answer.
 - Answer in Egyptian Arabic, short and clear, formatted for a phone: plain text, "- " lists, **bold** only for key values. No tables, no headings.
 - Base facts only on tool results and the memory below; never invent numbers. If something isn't found, say so and say where it might be.

@@ -366,7 +366,7 @@ $("#health").addEventListener("click",e=>{ const b=e.target.closest("[data-h]");
 addEventListener("online",renderHealth); addEventListener("offline",renderHealth); setInterval(renderHealth,30000);
 
 /* 📲 auto-update: when a new version is published, show a loading cover and reload by itself (no need to close the app) */
-const NEWS={"v30":["Claude بيرد أسرع، والصوت بيبدأ على طول من غير خروشة في الآخر","Claude بيرد أسرع، والصوت بيبدأ على طول من غير خروشة في الآخر","لو المايك مش شغال، البرنامج بيوريك تنزّل النسخة اللي فيها إذن المايك","كارت Claude فيه اسم الحساب والاستهلاك بيتحدث لوحده من حساب Claude","زرار الإرسال يمين والمايك شمال","Claude بيرد عليك بالصوت تلقائي 🔊","«🔄 حدّث دلوقتي» بقى بياخد ثواني","شريط فوق بيوضح مين متصل: النت، السيرفر، Zoho، Claude، Gemini","البرنامج بيتحدث لوحده من غير ما تقفله"]};
+const NEWS={"v30":["المساعدة بقى اسمها هيام 👩 وبترد بصوت بنت","الأسئلة الجاهزة اتشالت من الشات","Claude بيرد أسرع، والصوت بيبدأ على طول من غير خروشة في الآخر","Claude بيرد أسرع، والصوت بيبدأ على طول من غير خروشة في الآخر","لو المايك مش شغال، البرنامج بيوريك تنزّل النسخة اللي فيها إذن المايك","كارت Claude فيه اسم الحساب والاستهلاك بيتحدث لوحده من حساب Claude","زرار الإرسال يمين والمايك شمال","Claude بيرد عليك بالصوت تلقائي 🔊","«🔄 حدّث دلوقتي» بقى بياخد ثواني","شريط فوق بيوضح مين متصل: النت، السيرفر، Zoho، Claude، Gemini","البرنامج بيتحدث لوحده من غير ما تقفله"]};
 let updBusy=false;
 async function checkUpdate(){
   if(updBusy||window.QM_DEMO||!navigator.onLine) return;
@@ -666,7 +666,7 @@ function voiceBtn(){ const b=$("#chatVoice"); if(b){ b.textContent=voiceOn?"🔊
 const SUGG=["آخر مبنى اتبعت للـ CRM إيه؟","إيه اللي اترفع على الفولدر النهارده؟","كام مبنى خلص مرحلة العزل؟","احفظ إن تارجت زون 3A-1 هو 25/12","إيه الحاجات اللي انت فاكرها؟"];
 function renderChat(){
   const b=$("#chatBody");
-  if(!asks.length){ b.innerHTML=`<div class="sugg"><p class="sub" style="color:var(--mute);margin:0 4px 4px;font-size:13px">اسألني عن أي حاجة في ملفات الفولدر — بردّ من الملفات نفسها 👇</p>${SUGG.map(t=>`<button data-s="${esc(t)}">${esc(t)}</button>`).join("")}</div>`; return; }
+  if(!asks.length){ b.innerHTML=`<div class="sugg"><p class="sub" style="color:var(--mute);margin:0 4px 4px;font-size:13px;text-align:center">أنا هيام 👋 اسألني عن أي حاجة في الفولدر أو الإيميلات</p></div>`; return; }
   b.innerHTML=asks.map(x=>{
     let h=`<div class="msg q">${esc(x.q)}</div>`;
     if(x.status==="done"||x.status==="error"){
@@ -692,7 +692,7 @@ function openChat(engine){
   if(!me) return toast("سجّل دخول الأول");
   chatEngine=engine==="claude"?"claude":"gemini"; pickAsks();
   const c=$("#chat"); c.classList.remove("claude","gemini"); c.classList.add(chatEngine);
-  $("#chatTitle").textContent=chatEngine==="claude"?"✳ Claude":"✦ Gemini";
+  $("#chatTitle").textContent=chatEngine==="claude"?"✳ هيام":"✦ Gemini";
   c.classList.remove("hide"); pushLayer("chat"); lockBg(); chatOpenedAt=Date.now(); for(const x of asksAll) if(x.status==="done") seenDone[x.id]=1; voiceBtn(); listenAsks(); renderChat();
   const kb=status.kbTotal?` · فاهم ${status.kbTotal-(status.kbLeft||0)} من ${status.kbTotal} ملف`:"";
   const mem=status.memCount?` · فاكر ${status.memCount} حاجة`:"";
