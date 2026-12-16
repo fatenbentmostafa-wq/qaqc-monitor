@@ -7,7 +7,7 @@ const CONF = JSON.parse(readFileSync(new URL("./config.json", import.meta.url), 
 
 const ACC = process.env.ZOHO_ACCOUNTS || "https://accounts.zoho.com";
 const API = process.env.ZOHO_API || "https://www.zohoapis.com/workdrive/api/v1";
-const ROOT = (CONF.folderId || "").trim();   // not a secret: the folder's WorkDrive id
+let ROOT = (CONF.folderId || "").trim();   // not a secret: the folder's WorkDrive id
 const CID = (process.env.ZOHO_CLIENT_ID || "").trim();
 const CSEC = (process.env.ZOHO_CLIENT_SECRET || "").trim();
 const GRANT = (process.env.ZOHO_GRANT_CODE || "").trim();
@@ -51,6 +51,34 @@ async function zget(tok, url) {
     return j;
   }
   throw new Error("WorkDrive busy, try later");
+}
+
+// folder id from the share link (or by name), remembered in private/zoho
+async function findRoot(tok) {
+  const ref = priv.doc("zoho"), known = (await ref.get()).get("folderId");
+  if (known) return known;
+  let id = "";
+  if (CONF.shareLink) {
+    try {
+      const j = await zget(tok, `${API}/links/${CONF.shareLink}`);
+      const a = j.data?.attributes || {};
+      id = a.resource_id || a.file_id || "";
+      console.log("share link ->", id || "no resource id", Object.keys(a).join(","));
+    } catch (e) { console.log("share link lookup failed:", e.message); }
+  }
+  if (!id && CONF.folderName) {
+    try {
+      const me = await zget(tok, `${API}/users/me`);
+      const team = me.data?.attributes?.preferred_team_id;
+      const j = await zget(tok, `${API}/teams/${team}/records?search%5Ball%5D=${encodeURIComponent(CONF.folderName)}&filter%5Btype%5D=folder`);
+      const hit = (j.data || []).find(d => (d.attributes?.name || "").trim() === CONF.folderName);
+      console.log("search by name:", (j.data || []).map(d => d.attributes?.name + "=" + d.id).join(" | ") || "nothing");
+      id = hit ? hit.id : "";
+    } catch (e) { console.log("search failed:", e.message); }
+  }
+  if (!id) throw new Error("couldn't find the folder — send its workdrive.zoho.com link");
+  await ref.set({ folderId: id }, { merge: true });
+  return id;
 }
 
 // whole tree under ROOT: { id: {n,f,p,m,c,s,cb,mb,l} }
@@ -108,8 +136,9 @@ function pathOf(items, id, rootName) {
 const subOf = (items, id, rootName) => { const ps = pathOf(items, id, rootName).split(" / "); return ps[1] || rootName; };
 
 async function main() {
-  if (!ROOT || !CID || !CSEC) { console.log("not set up yet (folder id or Zoho client missing) — nothing to do"); return; }
+  if (!CID || !CSEC) { console.log("not set up yet (Zoho client missing) — nothing to do"); return; }
   const tok = await zohoToken();
+  if (!ROOT) ROOT = await findRoot(tok);
   const { rootName, items } = await listTree(tok);
   const old = await loadSnap();
   const now = Date.now(), ev = [];
