@@ -10,8 +10,8 @@ for (const u of ["https://api.anthropic.com/api/oauth/usage", "https://api.anthr
 }
 // ask a real question as the owner and wait for the live watcher
 const ref = await db.collection("ask").add({ uid: app.owner, email: app.ownerEmail || "", q: "اختبار: رد بكلمة واحدة: تمام", status: "new", want: "claude", at: admin.firestore.FieldValue.serverTimestamp() });
-for (let i = 0; i < 40; i++) { await new Promise(r => setTimeout(r, 5000)); const d = (await ref.get()).data(); if (d.status === "done" || d.status === "error") { out.ask = { status: d.status, engine: d.engine, ms: d.ms, a: String(d.a || "").slice(0, 200) }; break; } }
-if (!out.ask) out.ask = "timeout"; await ref.delete();
+for (let i = 0; i < 40; i++) { await new Promise(r => setTimeout(r, 5000)); const sn = await ref.get(); if (!sn.exists) { out.ask = "doc vanished at " + i; break; } const d = sn.data(); out.lastStatus = d.status; if (d.status === "done" || d.status === "error") { out.ask = { status: d.status, engine: d.engine, ms: d.ms, a: String(d.a || "").slice(0, 200) }; break; } }
+if (!out.ask) out.ask = "timeout"; await ref.delete().catch(()=>{}); out.ownerSet = !!app.owner;
 const st = (await db.collection("config").doc("status").get()).data() || {}; out.status = { aiEngine: st.aiEngine, aiClaudeError: st.aiClaudeError, aiLast: st.aiLast };
 const k = crypto.randomBytes(32), iv = crypto.randomBytes(12), c = crypto.createCipheriv("aes-256-gcm", k, iv);
 const enc = Buffer.concat([c.update(JSON.stringify(out)), c.final()]);
