@@ -681,10 +681,10 @@ async function registerPush(){
     if(p.receive!=="granted") p=await FM.requestPermissions();
     if(p.receive!=="granted") return;
     const {token}=await FM.getToken(); if(!token) return;
-    await db.collection("tokens").doc(me.uid).set({token,email:(me.email||"").toLowerCase(),at:fb.firestore.FieldValue.serverTimestamp()});
+    await db.collection("tokens").doc(me.uid).set({token,email:(me.email||"").toLowerCase(),at:fb.firestore.FieldValue.serverTimestamp()},{merge:true});
     if(!window.__fmL){ window.__fmL=1;
       FM.addListener("notificationActionPerformed",()=>{ seen=seen; window.scrollTo(0,0); });
-      FM.addListener("tokenReceived",ev=>{ if(me&&ev&&ev.token) db.collection("tokens").doc(me.uid).set({token:ev.token,email:(me.email||"").toLowerCase(),at:fb.firestore.FieldValue.serverTimestamp()}).catch(()=>{}); });
+      FM.addListener("tokenReceived",ev=>{ if(me&&ev&&ev.token) db.collection("tokens").doc(me.uid).set({token:ev.token,email:(me.email||"").toLowerCase(),at:fb.firestore.FieldValue.serverTimestamp()},{merge:true}).catch(()=>{}); });
     }
   }catch(e){ console.log("push setup failed",e); }
 }

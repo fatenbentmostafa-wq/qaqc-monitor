@@ -195,7 +195,7 @@ async function pushMsgs(msgs, toks) {
     r.responses.forEach((x, i) => { if (!x.success && /not-registered|invalid-registration|invalid-argument/.test(x.error?.code || "")) bad.add(i); });
     console.log(`push: ${r.successCount} sent, ${r.failureCount} failed`);
   }
-  for (const i of bad) await toks[i].ref.delete().catch(() => {});
+  for (const i of bad) await toks[i].ref.update({ token: admin.firestore.FieldValue.delete() }).catch(() => {});   // drop only the dead push token, keep the person's settings (Claude token, WhatsApp…)
 }
 
 // who deleted it: trashed items are listed in the team folder's trash; there `modified_by` is who trashed it
