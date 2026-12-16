@@ -234,13 +234,51 @@ export function makeKB({ db, admin, zget, API, pathOf }) {
     else { const st = (await db.collection("config").doc("status").get()).data() || {}; h.claude = st.aiClaudeError && st.aiClaudeError !== "no key" ? "fail" : "ok"; }
     return h;
   }
+  // split the answer: a short first part (plays almost at once) + the rest; all parts are made in parallel
+  function sayChunks(text) {
+    const sent = text.split(/(?<=[.!؟?\n])\s+/).filter(x => x.trim());
+    const out = []; let cur = "";
+    for (const x of sent) {
+      const lim = out.length === 0 ? 160 : 650;
+      if (cur && (cur + " " + x).length > lim) { out.push(cur); cur = x; } else cur = cur ? cur + " " + x : x;
+    }
+    if (cur) out.push(cur);
+    while (out.length > 3) { const l = out.pop(); out[out.length - 1] += " " + l; }
+    return out;
+  }
+  async function ttsOne(key, text) {
+    let err = "";
+    for (const model of ttsModels) for (let t = 0; t < 3; t++) {
+      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, { method: "POST",
+        headers: { "x-goog-api-key": key, "content-type": "application/json" },
+        body: JSON.stringify({ contents: [{ parts: [{ text }] }],   // the answer only — any instruction here gets read out loud
+          generationConfig: { responseModalities: ["AUDIO"], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: "Charon" } } } } }) });
+      const j = await r.json().catch(() => ({}));
+      const part = (j.candidates?.[0]?.content?.parts || []).find(p => p.inlineData);
+      if (r.ok && part) return { b: Buffer.from(part.inlineData.data, "base64"), mime: part.inlineData.mimeType || "" };
+      err = r.status + " " + (j.error?.message || "").slice(0, 80);
+      if (r.status === 429 || r.status >= 500) { await new Promise(z => setTimeout(z, 1500 * (t + 1))); continue; }
+      break;
+    }
+    throw new Error(err || "tts failed");
+  }
+  async function toMp3(pcm) {
+    const rate = +(/rate=(\d+)/.exec(pcm.mime) || [0, 24000])[1];
+    // the model sometimes leaves a crackle at the very end: cut 0.12 s, fade out, drop trailing silence/noise
+    const dur = pcm.b.length / 2 / rate, end = Math.max(0.3, dur - 0.12);
+    const af = `atrim=0:${end.toFixed(2)},afade=t=out:st=${Math.max(0, end - 0.25).toFixed(2)}:d=0.25,areverse,silenceremove=start_periods=1:start_threshold=-50dB,areverse`;
+    return new Promise(resolve => {
+      const p = spawn(FFMPEG, ["-hide_banner", "-loglevel", "error", "-f", "s16le", "-ar", String(rate), "-ac", "1", "-i", "pipe:0", "-af", af, "-c:a", "libmp3lame", "-b:a", "40k", "-f", "mp3", "pipe:1"]);
+      const out = []; p.stdout.on("data", c => out.push(c)); p.on("error", () => resolve(null)); p.on("close", c => resolve(c === 0 ? Buffer.concat(out) : null));
+      p.stdin.end(pcm.b);
+    });
+  }
   async function speak(doc) {
     const d = doc.data(); const key = process.env.GEMINI_API_KEY;
     const fail = why => doc.ref.update({ tts: "fail", ttsErr: String(why).slice(0, 120) }).catch(() => {});
     if (!key) return fail("no Gemini key");
     const text = String(d.a || "").replace(/^ℹ️[^\n]*\n+/, "").replace(/https?:\/\/\S+/g, "").replace(/[*_#>`|~]/g, "").replace(/\n{2,}/g, "\n").trim().slice(0, 1400);
     if (!text) return fail("empty");
-    await doc.ref.update({ tts: "working" }).catch(() => {});
     if (!ttsModels) {
       try {
         const j = await (await fetch("https://generativelanguage.googleapis.com/v1beta/models?pageSize=300", { headers: { "x-goog-api-key": key } })).json();
@@ -249,30 +287,19 @@ export function makeKB({ db, admin, zget, API, pathOf }) {
       if (!ttsModels.length) ttsModels = ["gemini-2.5-flash-preview-tts"];
       console.log("tts models:", ttsModels.join(", "));
     }
-    let pcm = null, err = "";
-    for (const model of ttsModels) {
-      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, { method: "POST",
-        headers: { "x-goog-api-key": key, "content-type": "application/json" },
-        body: JSON.stringify({ contents: [{ parts: [{ text }] }],   // the answer only — any instruction here gets read out loud
-          generationConfig: { responseModalities: ["AUDIO"], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: "Charon" } } } } }) });
-      const j = await r.json().catch(() => ({}));
-      const part = (j.candidates?.[0]?.content?.parts || []).find(p => p.inlineData);
-      if (r.ok && part) { pcm = { b: Buffer.from(part.inlineData.data, "base64"), mime: part.inlineData.mimeType || "" }; break; }
-      err = r.status + " " + (j.error?.message || "").slice(0, 80);
-    }
-    if (!pcm) { console.log("tts failed:", err); return fail(err); }
-    const rate = +(/rate=(\d+)/.exec(pcm.mime) || [0, 24000])[1];
-    // the model sometimes leaves a crackle at the very end: cut 0.12 s, fade out, drop trailing silence/noise
-    const dur = pcm.b.length / 2 / rate, end = Math.max(0.3, dur - 0.12);
-    const af = `atrim=0:${end.toFixed(2)},afade=t=out:st=${Math.max(0, end - 0.25).toFixed(2)}:d=0.25,areverse,silenceremove=start_periods=1:start_threshold=-50dB,areverse`;
-    const mp3 = await new Promise(resolve => {
-      const p = spawn(FFMPEG, ["-hide_banner", "-loglevel", "error", "-f", "s16le", "-ar", String(rate), "-ac", "1", "-i", "pipe:0", "-af", af, "-c:a", "libmp3lame", "-b:a", "40k", "-f", "mp3", "pipe:1"]);
-      const out = []; p.stdout.on("data", c => out.push(c)); p.on("error", () => resolve(null)); p.on("close", c => resolve(c === 0 ? Buffer.concat(out) : null));
-      p.stdin.end(pcm.b);
-    });
-    if (!mp3 || mp3.length > 900000) return fail(mp3 ? "too long" : "ffmpeg");
-    await doc.ref.update({ tts: "done", say: mp3.toString("base64"), sayMime: "audio/mpeg" });
-    console.log(`tts ok: ${Math.round(mp3.length / 1024)} KB`);
+    const parts = sayChunks(text), t0 = Date.now();
+    await doc.ref.update({ tts: "working", sayCount: parts.length }).catch(() => {});
+    const res = await Promise.all(parts.map(async (p, i) => {
+      try {
+        const mp3 = await toMp3(await ttsOne(key, p));
+        if (!mp3 || mp3.length > 700000) throw new Error(mp3 ? "too long" : "ffmpeg");
+        await doc.ref.update({ ["say" + i]: mp3.toString("base64"), sayMime: "audio/mpeg" });
+        return true;
+      } catch (e) { console.log(`tts part ${i} failed:`, e.message); return false; }
+    }));
+    if (!res[0]) return fail("first part failed");
+    await doc.ref.update({ tts: "done", sayOk: res.filter(Boolean).length }).catch(() => {});
+    console.log(`tts ok: ${parts.length} parts in ${Date.now() - t0} ms`);
   }
 
   // Claude first (key the owner saved in the app: tokens/{owner uid}.ai.claudeKey, or env ANTHROPIC_API_KEY);
@@ -508,48 +535,81 @@ You think carefully about what the user really asks, use your tools to get facts
     console.log("usage refreshed:", lines.some(l => l.type === "rate_limit_event"));
   }
 
-  async function leadAnswerSub(token, d, prev, activity) {
-    const kb = await loadCache();
-    const mem = await memories();
-    const ctx = { kb, activity, used: new Set(), email: d.email, usedGemini: false, memChanged: false };
-    toolCtx = ctx;
-    const first = retrieve(kb, d.q, 9000); first.files.forEach(f => ctx.used.add(f));
+  // ⚡ One Claude Code process stays running (stream-json in/out), so a question doesn't pay the 3–4 s start-up each time.
+  // It is restarted after WARM_MAX questions, 40 min idle, a token change, or any error.
+  const WARM_MAX = 12;
+  let warm = null;
+  function warmKill() { if (warm) { try { warm.p.kill("SIGKILL"); } catch {} warm = null; } }
+  async function warmStart(token) {
+    warmKill();
     const dir = mkdtempSync(join(tmpdir(), "qa-cc-"));
     writeFileSync(join(dir, "tools.json"), JSON.stringify(TOOLS));
     writeFileSync(join(dir, "mcp.json"), JSON.stringify({ mcpServers: { qa: { type: "stdio", command: process.execPath,
       args: [new URL("./mcp-proxy.mjs", import.meta.url).pathname], env: { QA_TOOL_PORT: String(await toolPort()), QA_TOOLS: join(dir, "tools.json") } } } }));
     const system = LEAD + `\n\nYour tools are the mcp__qa__* tools (search_files, ask_gemini, recent_activity, crm_list, save_memory, forget_memory). You have no other tools.` +
-      `\n\nToday: ${new Date().toISOString().slice(0, 16).replace("T", " ")} (Cairo UTC+2). Files indexed: ${Object.keys(kb).length}.` +
-      `\n\n## Your memory (saved earlier; id: text)\n${mem.length ? mem.map(m => `- ${m.id}: ${m.text}`).join("\n") : "(empty)"}`;
-    const convo = prev.map(p => `User: ${p.q}\nYou: ${p.a || "…"}`).join("\n\n");
-    const prompt = (convo ? `Earlier in this conversation:\n${convo}\n\n` : "") + `User's new message:\n${d.q}\n\n(Quick first look — best matching file excerpts:)\n${first.context || "(none)"}`;
+      `\nEach user message starts with the current date/time, your saved memory and a quick first look at matching file excerpts. Answer the «User's new message» part; earlier messages in this session are the conversation so far.`;
     const allowed = TOOLS.map(t => "mcp__qa__" + t.name).join(",");
-    const args = ["-p", "--output-format", "stream-json", "--verbose", "--model", process.env.QA_SUB_MODEL || "haiku", "--max-turns", "8",
+    const args = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--model", process.env.QA_SUB_MODEL || "haiku", "--max-turns", "8",
       "--append-system-prompt", system, "--mcp-config", join(dir, "mcp.json"), "--strict-mcp-config",
       "--allowedTools", allowed, "--disallowedTools", "Bash,Edit,Write,MultiEdit,Read,Glob,Grep,WebFetch,WebSearch,Task,NotebookEdit,TodoWrite"];
-    const t0 = Date.now();
-    const out = await new Promise((resolve, reject) => {
-      const p = spawn("claude", args, { cwd: dir, env: { ...process.env, CLAUDE_CODE_OAUTH_TOKEN: token, ANTHROPIC_API_KEY: "" } });
-      let so = "", se = "";
-      const kill = setTimeout(() => { p.kill("SIGKILL"); reject(new Error("Claude subscription timeout")); }, 170000);
-      p.stdout.on("data", c => so += c); p.stderr.on("data", c => se += c);
-      p.on("error", e => { clearTimeout(kill); reject(new Error("Claude CLI not available: " + e.message)); });
-      p.on("close", code => { clearTimeout(kill); resolve({ code, so, se }); });
-      p.stdin.end(prompt);
+    const p = spawn("claude", args, { cwd: dir, env: { ...process.env, CLAUDE_CODE_OAUTH_TOKEN: token, ANTHROPIC_API_KEY: "" } });
+    const w = { p, token, n: 0, last: Date.now(), buf: "", lines: [], wait: null, err: "" };
+    p.stdout.on("data", c => {
+      w.buf += c; let i;
+      while ((i = w.buf.indexOf("\n")) >= 0) {
+        const l = w.buf.slice(0, i); w.buf = w.buf.slice(i + 1);
+        let o; try { o = JSON.parse(l); } catch { continue; }
+        w.lines.push(o);
+        if (o.type === "result" && w.wait) { const r = w.wait; w.wait = null; const ls = w.lines; w.lines = []; r.ok({ j: o, lines: ls }); }
+      }
     });
+    p.stderr.on("data", c => { w.err = (w.err + c).slice(-600); });
+    const dead = why => { if (warm === w) warm = null; if (w.wait) { const r = w.wait; w.wait = null; r.no(new Error(why)); } };
+    p.on("error", e => dead("Claude CLI not available: " + e.message));
+    p.on("close", code => dead("Claude stopped (" + code + "): " + w.err.replace(/sk-ant-[\w-]+/g, "***").slice(0, 140)));
+    warm = w; console.log("claude warm process started");
+    return w;
+  }
+  // pre-start at boot / after each answer so the next question is instant
+  async function warmUp() {
+    try { const key = await claudeKey(); if (/^sk-ant-oat/.test(key) && (!warm || warm.token !== key || warm.n >= WARM_MAX || Date.now() - warm.last > 40 * 60000)) await warmStart(key); } catch (e) { console.log("warm-up failed:", e.message); }
+  }
+
+  async function leadAnswerSub(token, d, prev, activity) {
+    const kb = await loadCache();
+    const mem = await memories();
+    const ctx = { kb, activity, used: new Set(), email: d.email, usedGemini: false, memChanged: false };
+    toolCtx = ctx;
+    const first = retrieve(kb, d.q, 6000); first.files.forEach(f => ctx.used.add(f));
+    if (!warm || warm.token !== token || warm.n >= WARM_MAX || Date.now() - warm.last > 40 * 60000) await warmStart(token);
+    const w = warm; const fresh = w.n === 0; w.n++; w.last = Date.now();
+    const convo = fresh ? prev.map(p => `User: ${p.q}\nYou: ${p.a || "…"}`).join("\n\n") : "";
+    const prompt = `[Now: ${new Date(Date.now() + 2 * 3600e3).toISOString().slice(0, 16).replace("T", " ")} Cairo · files indexed: ${Object.keys(kb).length}]\n` +
+      `[Your memory (id: text): ${mem.length ? mem.map(m => `${m.id}: ${m.text}`).join(" | ") : "(empty)"}]\n\n` +
+      (convo ? `Earlier in this conversation:\n${convo}\n\n` : "") + `User's new message:\n${d.q}\n\n(Quick first look — best matching file excerpts:)\n${first.context || "(none)"}`;
+    const t0 = Date.now();
+    let res;
+    try {
+      res = await new Promise((ok, no) => {
+        w.wait = { ok, no };
+        const kill = setTimeout(() => { if (w.wait) { w.wait = null; warmKill(); no(new Error("Claude subscription timeout")); } }, 120000);
+        const ok2 = ok, no2 = no; w.wait = { ok: v => { clearTimeout(kill); ok2(v); }, no: e => { clearTimeout(kill); no2(e); } };
+        w.p.stdin.write(JSON.stringify({ type: "user", message: { role: "user", content: prompt } }) + "\n");
+      });
+    } catch (e) { toolCtx = null; warmKill(); throw e; }
     toolCtx = null;
-    const lines = out.so.split("\n").map(l => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
-    const j = lines.filter(l => l.type === "result").pop() || null;
-    await saveUsage(lines, true);
+    const j = res.j;
+    await saveUsage(res.lines.concat([j]), true);
     if (!j || j.is_error || j.subtype !== "success") {
-      const why = (j && (j.result || j.subtype)) || out.se.replace(/sk-ant-[\w-]+/g, "***").slice(0, 160) || ("exit " + out.code);
-      throw new Error("Claude subscription: " + String(why).slice(0, 160));
+      warmKill();
+      throw new Error("Claude subscription: " + String((j && (j.result || j.subtype)) || "error").slice(0, 160));
     }
-    console.log(`claude subscription: ok in ${Date.now() - t0} ms, ${j.num_turns || "?"} turns`);
+    console.log(`claude subscription: ok in ${Date.now() - t0} ms, ${j.num_turns || "?"} turns${fresh ? " (new session)" : ""}`);
     lastEngine = ctx.usedGemini ? "claude-sub+gemini" : "claude-sub";
     await db.collection("config").doc("status").set({ aiEngine: "claude-sub", aiClaudeError: null, aiAt: Date.now(),
       aiLast: { ms: Date.now() - t0, turns: j.num_turns || null, at: Date.now() } }, { merge: true }).catch(() => {});
     if (ctx.memChanged) await db.collection("config").doc("status").set({ memCount: (await memCol.count().get()).data().count }, { merge: true }).catch(() => {});
+    if (w.n >= WARM_MAX) setTimeout(() => warmUp(), 500);
     return { a: String(j.result || "").trim(), used: [...ctx.used], kb };
   }
 
@@ -596,5 +656,5 @@ You think carefully about what the user really asks, use your tools to get facts
     for (const d of q.docs) await answerOne(d, items, act);
   }
 
-  return { syncKB, answerPending, download, refreshUsage, speak, health };
+  return { syncKB, answerPending, download, refreshUsage, speak, health, warmUp };
 }

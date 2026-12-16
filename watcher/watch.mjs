@@ -298,6 +298,7 @@ async function main() {
   if (!ROOT) ROOT = await findRoot(tok);
   await statusRef.set({ liveUntil: admin.firestore.Timestamp.fromMillis(end) }, { merge: true });
   globalThis.KB = makeKB({ db, admin, zget, API, pathOf });
+  KB.warmUp(); setInterval(() => KB.warmUp(), 60000);   // keep Claude ready so answers start at once
   globalThis.CRM = makeCRM({ db, admin, zget, notify: m => pushMsgs(m) });
   let want = true, lastScan = 0, lastReq = start, wantAsk = true; const waTested = {};
   let answering = false;

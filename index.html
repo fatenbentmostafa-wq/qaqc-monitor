@@ -245,7 +245,7 @@ const firebaseConfig={
 };
 const $=s=>document.querySelector(s);
 const esc=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const APP_VER="v28";
+const APP_VER="v29";
 const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
 
 /* ---------- state ---------- */
@@ -366,7 +366,7 @@ $("#health").addEventListener("click",e=>{ const b=e.target.closest("[data-h]");
 addEventListener("online",renderHealth); addEventListener("offline",renderHealth); setInterval(renderHealth,30000);
 
 /* 📲 auto-update: when a new version is published, show a loading cover and reload by itself (no need to close the app) */
-const NEWS={"v28":["لو المايك مش شغال، البرنامج بيوريك تنزّل النسخة اللي فيها إذن المايك","كارت Claude فيه اسم الحساب والاستهلاك بيتحدث لوحده من حساب Claude","زرار الإرسال يمين والمايك شمال","Claude بيرد عليك بالصوت تلقائي 🔊","«🔄 حدّث دلوقتي» بقى بياخد ثواني","شريط فوق بيوضح مين متصل: النت، السيرفر، Zoho، Claude، Gemini","البرنامج بيتحدث لوحده من غير ما تقفله"]};
+const NEWS={"v29":["Claude بيرد أسرع، والصوت بيبدأ على طول من غير خروشة في الآخر","لو المايك مش شغال، البرنامج بيوريك تنزّل النسخة اللي فيها إذن المايك","كارت Claude فيه اسم الحساب والاستهلاك بيتحدث لوحده من حساب Claude","زرار الإرسال يمين والمايك شمال","Claude بيرد عليك بالصوت تلقائي 🔊","«🔄 حدّث دلوقتي» بقى بياخد ثواني","شريط فوق بيوضح مين متصل: النت، السيرفر، Zoho، Claude، Gemini","البرنامج بيتحدث لوحده من غير ما تقفله"]};
 let updBusy=false;
 async function checkUpdate(){
   if(updBusy||window.QM_DEMO||!navigator.onLine) return;
@@ -622,12 +622,20 @@ $("#crmFeed").addEventListener("click",e=>{
 let asks=[], asksAll=[], askUnsub=null, chatEngine="gemini";
 /* 🔊 spoken answers: the watcher makes an mp3 with Gemini's voice (asked via tokens/{uid}.ttsId/ttsAt) */
 let sayAudio=null, sayNow=null; const sayBusy={}, sayAuto={}, seenDone={}; let voiceOn=LS.get("qm-voice")!=="0", chatOpenedAt=0;
-function sayStop(){ try{ sayAudio&&sayAudio.pause(); }catch(_){} try{ window.speechSynthesis&&speechSynthesis.cancel(); }catch(_){} sayAudio=null; sayNow=null; }
-function sayPlay(x){
-  sayStop(); sayNow=x.id;
-  sayAudio=new Audio("data:"+(x.sayMime||"audio/mpeg")+";base64,"+x.say);
-  sayAudio.onended=()=>{ sayNow=null; renderChat(); };
-  sayAudio.play().catch(()=>{ sayNow=null; toast("دوس 🔊 عشان تسمع الرد"); renderChat(); });
+function sayStop(){ sayNext=null; try{ sayAudio&&sayAudio.pause(); }catch(_){} try{ window.speechSynthesis&&speechSynthesis.cancel(); }catch(_){} sayAudio=null; sayNow=null; }
+// the voice comes in parts (say0, say1… — the first one is short so it starts almost at once)
+const sayParts=x=>x.sayCount?Array.from({length:x.sayCount},(_,i)=>x["say"+i]):(x.say?[x.say]:[]);
+const hasSay=x=>!!sayParts(x)[0];
+let sayNext=null;   // {id,i}: waiting for that part to arrive
+function sayPlay(x,i=0){
+  if(i===0) sayStop();
+  const p=sayParts(x);
+  if(i>=p.length||(!p[i]&&x.tts!=="working")){ if(i<p.length) return sayPlay(x,i+1); sayNow=null; sayNext=null; renderChat(); return; }   // finished (or a part failed → skip it)
+  if(!p[i]){ sayNow=x.id; sayNext={id:x.id,i}; renderChat(); return; }   // not ready yet → voiceCheck plays it when it arrives
+  sayNow=x.id; sayNext=null;
+  sayAudio=new Audio("data:"+(x.sayMime||"audio/mpeg")+";base64,"+p[i]);
+  sayAudio.onended=()=>{ const y=asksAll.find(a=>a.id===x.id)||x; sayPlay(y,i+1); };
+  sayAudio.play().catch(()=>{ sayNow=null; sayNext=null; toast("دوس 🔊 عشان تسمع الرد"); renderChat(); });
   renderChat();
 }
 function sayLocal(x){   // fallback when the server voice fails: the device's own Arabic voice (if it has one)
@@ -636,7 +644,7 @@ function sayLocal(x){   // fallback when the server voice fails: the device's ow
 }
 async function sayAsk(x){
   if(sayNow===x.id){ sayStop(); renderChat(); return; }
-  if(x.say) return sayPlay(x);
+  if(hasSay(x)) return sayPlay(x);
   if(sayBusy[x.id]) return;
   sayBusy[x.id]=1; sayAuto[x.id]=1; renderChat();
   try{ await db.collection("tokens").doc(me.uid).set({ttsId:x.id,ttsAt:fb.firestore.FieldValue.serverTimestamp()},{merge:true}); }catch(_){ delete sayBusy[x.id]; renderChat(); return toast("الطلب ماوصلش"); }
@@ -645,11 +653,13 @@ async function sayAsk(x){
 function voiceCheck(){
   for(const x of asksAll){
     if(!x.id) continue;
-    if(x.say&&sayBusy[x.id]){ delete sayBusy[x.id]; if(sayAuto[x.id]){ delete sayAuto[x.id]; if(!$("#chat").classList.contains("hide")) sayPlay(x); } }
+    if(sayNext&&sayNext.id===x.id&&sayParts(x)[sayNext.i]) sayPlay(x,sayNext.i);
+    else if(sayNext&&sayNext.id===x.id&&x.tts!=="working") sayPlay(x,sayNext.i+1);
+    if(hasSay(x)&&sayBusy[x.id]){ delete sayBusy[x.id]; if(sayAuto[x.id]){ delete sayAuto[x.id]; if(!$("#chat").classList.contains("hide")) sayPlay(x); } }
     if(x.tts==="fail"&&sayBusy[x.id]){ delete sayBusy[x.id]; if(sayAuto[x.id]){ delete sayAuto[x.id]; sayLocal(x); } }
     // a new answer while the chat is open: speak it when «رد بالصوت» is on, or when the question was spoken (🎤)
     if(x.status==="done"&&!seenDone[x.id]){ seenDone[x.id]=1; if(chatOpenedAt&&x.t>=chatOpenedAt-5000&&(voiceOn||/^🎤/.test(x.q||""))&&x.want===chatEngine){
-      if(x.say) sayPlay(x); else if(!voiceOn) sayAsk(x); else { sayAuto[x.id]=1; sayBusy[x.id]=1; setTimeout(()=>{ if(sayBusy[x.id]){ delete sayBusy[x.id]; delete sayAuto[x.id]; renderChat(); } },60000); } } }
+      if(hasSay(x)) sayPlay(x); else if(!voiceOn) sayAsk(x); else { sayAuto[x.id]=1; sayBusy[x.id]=1; setTimeout(()=>{ if(sayBusy[x.id]){ delete sayBusy[x.id]; delete sayAuto[x.id]; renderChat(); } },60000); } } }
   }
 }
 function voiceBtn(){ const b=$("#chatVoice"); if(b){ b.textContent=voiceOn?"🔊":"🔇"; b.title=voiceOn?"الرد بالصوت شغال":"الرد بالصوت مقفول"; } }
@@ -662,7 +672,7 @@ function renderChat(){
     if(x.status==="done"||x.status==="error"){
       const src=(x.src||[]).length?`<div class="src">📎 ${(x.src||[]).map(f=>f.l?`<a href="${esc(f.l)}" target="_blank" rel="noopener">${esc(f.n)}</a>`:`<span>${esc(f.n)}</span>`).join(" · ")}</div>`:"";
       const eg=/^claude-sub/.test(x.engine||"")?`<div style="margin-top:6px;font-size:11px;color:var(--mute)">✳ Claude (اشتراكك)${x.engine==="claude-sub+gemini"?" · استعان بـ ✦ Gemini":""}</div>`:x.engine==="claude"?'<div style="margin-top:6px;font-size:11px;color:var(--mute)">✳ Claude</div>':x.engine==="claude+gemini"?'<div style="margin-top:6px;font-size:11px;color:var(--mute)">✳ Claude · استعان بـ ✦ Gemini</div>':x.engine==="gemini"?'<div style="margin-top:6px;font-size:11px;color:var(--mute)">✦ Gemini</div>':"";
-      const sp=x.status==="done"&&x.id?`<button class="say" data-say="${esc(x.id)}">${sayBusy[x.id]||x.tts==="working"?"⏳ بيجهّز الصوت…":sayNow===x.id?"⏹️ وقّف":"🔊 اسمع الرد"}</button>`:"";
+      const sp=x.status==="done"&&x.id?`<button class="say" data-say="${esc(x.id)}">${sayNow===x.id?"⏹️ وقّف":sayBusy[x.id]||(x.tts==="working"&&!hasSay(x))?"⏳ بيجهّز الصوت…":"🔊 اسمع الرد"}</button>`:"";
       h+=`<div class="msg a${x.status==="error"?" err":""}">${sp}${esc(x.a||"").replace(/\*\*(.+?)\*\*/g,"<b>$1</b>").replace(/^#{1,4} /gm,"")}${src}${eg}</div>`;
     } else h+=`<div class="msg a"><span class="typing"><i></i><i></i><i></i></span> <span style="color:var(--mute);font-size:12.5px">${x.status==="working"?"بدوّر في الملفات…":(status.liveUntil>Date.now()?"وصل سؤالك…":"المساعد بيصحى، ممكن ياخد كام دقيقة…")}</span></div>`;
     return h;
