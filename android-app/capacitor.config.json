@@ -1,0 +1,27 @@
+{
+  "appId": "Com.kareem.qaqcmonitor",
+  "appName": "QA-QC Monitor",
+  "webDir": "www",
+  "server": {
+    "url": "https://fatenbentmostafa-wq.github.io/qaqc-monitor/",
+    "androidScheme": "https",
+    "errorPath": "offline.html"
+  },
+  "android": {
+    "backgroundColor": "#0B1220",
+    "allowMixedContent": false
+  },
+  "plugins": {
+    "FirebaseAuthentication": {
+      "skipNativeAuth": true,
+      "providers": ["google.com"]
+    },
+    "FirebaseMessaging": {
+      "presentationOptions": ["badge", "sound", "alert"]
+    },
+    "SplashScreen": {
+      "launchAutoHide": true,
+      "backgroundColor": "#0B1220"
+    }
+  }
+}
