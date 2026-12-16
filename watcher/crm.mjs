@@ -57,7 +57,7 @@ export function makeCRM({ db, admin, zget, notify }) {
       if (!nums.length && /^\W*\d{3}\W*$/.test(l) && /zone|building|bldg/i.test(lines.slice(Math.max(0, i - 3), i).join(" "))) nums.push(l.match(/\d{3}/)[0]); // a table cell with just «448»
       if (!nums.length) continue;
       let units = null;
-      for (let k = i; k < Math.min(lines.length, i + 4); k++) { const t = /(?:total\s*:?\s*)?(\d{1,4})\s*units?\b/i.exec(lines[k]); if (t && (k === i ? /units?/i.test(l) : true)) { units = +t[1]; break; } }
+      for (let k = i; k < Math.min(lines.length, i + 4); k++) { const t = /(?:total\s*:?\s*)?(\d{1,4})\s*units?\b/i.exec(lines[k]) || /total\s*(?:no\.?\s*of\s*)?units?\s*[:\-=]?\s*(\d{1,4})/i.exec(lines[k]); if (t) { units = +t[1]; break; } }
       const near = lines.slice(i, i + 3).join(" ");
       const kind = HO.test(l) ? "ho" : INSP.test(l) ? "crm" : section ? section : HO.test(near) ? "ho" : INSP.test(near) ? "crm" : mailHO && !mailINSP ? "ho" : "crm";
       const uniq = [...new Set(nums)];
@@ -121,10 +121,10 @@ export function makeCRM({ db, admin, zget, notify }) {
     catch (e) { if (/401|403|INVALID_OAUTHSCOPE|scope/i.test(e.message)) { console.log("crm: mail not connected yet"); return; } throw e; }
     let meta = (await metaRef.get()).data() || {};
     let quiet = false;
-    if (meta.v !== 3) {   // v3: lenient parser (CRM + Handover) → rebuild once, without push spam
+    if (meta.v !== 4) {   // v4: lenient parser (CRM + Handover) → rebuild once, without push spam
       const old = await col.get();
       for (let i = 0; i < old.docs.length; i += 400) { const b = db.batch(); old.docs.slice(i, i + 400).forEach(d => b.delete(d.ref)); await b.commit(); }
-      meta = {}; quiet = true; console.log("crm: rebuilding list (v3)");
+      meta = {}; quiet = true; console.log("crm: rebuilding list (v4)");
     }
     const done = new Set(meta.done || []);
     const found = [];
@@ -132,7 +132,10 @@ export function makeCRM({ db, admin, zget, notify }) {
       let list = [];
       try {
         const q = encodeURIComponent(`subject:${S.search}`);
-        list = (await mget(tok, `/accounts/${acc}/messages/search?searchKey=${q}&limit=50`)).data || [];
+        for (let start = 1; start <= 801; start += 200) {
+          const part = (await mget(tok, `/accounts/${acc}/messages/search?searchKey=${q}&start=${start}&limit=200`)).data || [];
+          list.push(...part); if (part.length < 200) break;
+        }
       } catch (e) { console.log("crm: search failed, scanning inbox:", e.message); }
       if (!list.length) list = ((await mget(tok, `/accounts/${acc}/messages/view?limit=150`)).data || []);
       for (const m of list) if (S.re.test(m.subject || "")) found.push({ ...m, kind: S.kind });
@@ -163,7 +166,7 @@ export function makeCRM({ db, admin, zget, notify }) {
         if (st.dash !== e.dash || st.dashFile !== e.dashFile) await d.ref.update({ ...st, checkedAt: admin.firestore.FieldValue.serverTimestamp() });
       }
     }
-    await metaRef.set({ v: 3, done: [...done].slice(-500), at: Date.now() });
+    await metaRef.set({ v: 4, done: [...done].slice(-500), at: Date.now() });
     if (fresh.length) { const c = k => fresh.filter(f => f.kind === k).length; console.log(`crm: new entries ${fresh.length} (crm ${c("crm")}, handover ${c("ho")}, in dashboard ${fresh.filter(f => f.dash === "ok").length})${quiet ? " — rebuild, no push" : ""}`); }
     if (fresh.length && !quiet) {
       const lines = fresh.slice(0, 4).map(f => `${f.kind === "ho" ? "🔑" : "🔍"} ${f.building}${f.units ? ` (${f.units} وحدة)` : ""} — ${f.dash === "ok" ? "✅ متحدث" : "⚠️ مش متحدث في الداشبورد"}`);
