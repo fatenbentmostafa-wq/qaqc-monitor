@@ -273,20 +273,33 @@ export function makeKB({ db, admin, zget, API, pathOf }) {
       p.stdin.end(pcm.b);
     });
   }
+  const INTERIM_TXT = "ثانية يا بشمهندس، هشوف وأرجعلك 👀";
+  let interimMp3 = null, interimBusy = false;
+  async function interimVoice() {
+    if (interimMp3 || interimBusy || !process.env.GEMINI_API_KEY) return;
+    interimBusy = true;
+    try {
+      if (!ttsModels) await speakModels(process.env.GEMINI_API_KEY);
+      const mp3 = await toMp3(await ttsOne(process.env.GEMINI_API_KEY, "ثانية يا بشمهندس، هشوف وأرجعلك."));
+      if (mp3) { interimMp3 = mp3.toString("base64"); console.log("interim voice ready"); }
+    } catch (e) { console.log("interim voice failed:", e.message); }
+    interimBusy = false;
+  }
+  async function speakModels(key) {
+    try {
+      const j = await (await fetch("https://generativelanguage.googleapis.com/v1beta/models?pageSize=300", { headers: { "x-goog-api-key": key } })).json();
+      ttsModels = (j.models || []).map(m => m.name.replace(/^models\//, "")).filter(n => /tts/.test(n)).sort((a, b) => (/flash/.test(b) - /flash/.test(a)) || b.localeCompare(a));
+    } catch { ttsModels = []; }
+    if (!ttsModels.length) ttsModels = ["gemini-2.5-flash-preview-tts"];
+    console.log("tts models:", ttsModels.join(", "));
+  }
   async function speak(doc) {
     const d = doc.data(); const key = process.env.GEMINI_API_KEY;
     const fail = why => doc.ref.update({ tts: "fail", ttsErr: String(why).slice(0, 120) }).catch(() => {});
     if (!key) return fail("no Gemini key");
     const text = String(d.a || "").replace(/^ℹ️[^\n]*\n+/, "").replace(/https?:\/\/\S+/g, "").replace(/[*_#>`|~]/g, "").replace(/\n{2,}/g, "\n").trim().slice(0, 1400);
     if (!text) return fail("empty");
-    if (!ttsModels) {
-      try {
-        const j = await (await fetch("https://generativelanguage.googleapis.com/v1beta/models?pageSize=300", { headers: { "x-goog-api-key": key } })).json();
-        ttsModels = (j.models || []).map(m => m.name.replace(/^models\//, "")).filter(n => /tts/.test(n)).sort((a, b) => (/flash/.test(b) - /flash/.test(a)) || b.localeCompare(a));
-      } catch { ttsModels = []; }
-      if (!ttsModels.length) ttsModels = ["gemini-2.5-flash-preview-tts"];
-      console.log("tts models:", ttsModels.join(", "));
-    }
+    if (!ttsModels) await speakModels(key);
     const parts = sayChunks(text), t0 = Date.now();
     await doc.ref.update({ tts: "working", sayCount: parts.length }).catch(() => {});
     const res = await Promise.all(parts.map(async (p, i) => {
@@ -385,6 +398,7 @@ Rules:
         const prev = (await db.collection("ask").where("uid", "==", d.uid).get()).docs.map(x => x.data())
           .filter(x => x.status === "done" && (x.want || "claude") === "claude" && x.at && d.at && x.at.toMillis() < d.at.toMillis())
           .sort((a, b) => a.at.toMillis() - b.at.toMillis()).slice(-4);
+        d._ref = doc.ref;
         const { a, used, kb } = await leadAnswer(d, prev, activity);
         const named = used.filter(id => kb[id] && kb[id].n && a.includes(kb[id].n.replace(/\.[a-z0-9]+$/i, "")));
         const src = named.slice(0, 5).map(id => ({ n: kb[id].n, l: kb[id].l || "" }));
@@ -549,6 +563,7 @@ You think carefully about what the user really asks, use your tools to get facts
     writeFileSync(join(dir, "mcp.json"), JSON.stringify({ mcpServers: { qa: { type: "stdio", command: process.execPath,
       args: [new URL("./mcp-proxy.mjs", import.meta.url).pathname], env: { QA_TOOL_PORT: String(await toolPort()), QA_TOOLS: join(dir, "tools.json") } } } }));
     const system = LEAD + `\n\nYour tools are the mcp__qa__* tools (search_files, ask_gemini, recent_activity, crm_list, save_memory, forget_memory). You have no other tools.` +
+      `\nIf the message is chit-chat or general (greetings, who are you, jokes, general knowledge) answer at once in 1–3 short lines WITHOUT any tool. Use tools only when the answer needs the department's files, e-mails, folder activity or memory changes.` +
       `\nEach user message starts with the current date/time, your saved memory and a quick first look at matching file excerpts. Answer the «User's new message» part; earlier messages in this session are the conversation so far.`;
     const allowed = TOOLS.map(t => "mcp__qa__" + t.name).join(",");
     const args = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--model", process.env.QA_SUB_MODEL || "haiku", "--max-turns", "8",
@@ -562,6 +577,8 @@ You think carefully about what the user really asks, use your tools to get facts
         const l = w.buf.slice(0, i); w.buf = w.buf.slice(i + 1);
         let o; try { o = JSON.parse(l); } catch { continue; }
         w.lines.push(o);
+        // Claude reached for a tool → it's a files question: tell the user right away («ثانية يا بشمهندس…»)
+        if (o.type === "assistant" && w.onTool && (o.message?.content || []).some(c => c.type === "tool_use")) { const f = w.onTool; w.onTool = null; f(); }
         if (o.type === "result" && w.wait) { const r = w.wait; w.wait = null; const ls = w.lines; w.lines = []; r.ok({ j: o, lines: ls }); }
       }
     });
@@ -574,6 +591,7 @@ You think carefully about what the user really asks, use your tools to get facts
   }
   // pre-start at boot / after each answer so the next question is instant
   async function warmUp() {
+    interimVoice();
     try { const key = await claudeKey(); if (/^sk-ant-oat/.test(key) && (!warm || warm.token !== key || warm.n >= WARM_MAX || Date.now() - warm.last > 40 * 60000)) await warmStart(key); } catch (e) { console.log("warm-up failed:", e.message); }
   }
 
@@ -590,6 +608,9 @@ You think carefully about what the user really asks, use your tools to get facts
       `[Your memory (id: text): ${mem.length ? mem.map(m => `${m.id}: ${m.text}`).join(" | ") : "(empty)"}]\n\n` +
       (convo ? `Earlier in this conversation:\n${convo}\n\n` : "") + `User's new message:\n${d.q}\n\n(Quick first look — best matching file excerpts:)\n${first.context || "(none)"}`;
     const t0 = Date.now();
+    w.onTool = () => {
+      if (d._ref) d._ref.update({ interim: INTERIM_TXT, ...(interimMp3 ? { interimSay: interimMp3 } : {}) }).catch(() => {});
+    };
     let res;
     try {
       res = await new Promise((ok, no) => {
@@ -599,7 +620,7 @@ You think carefully about what the user really asks, use your tools to get facts
         w.p.stdin.write(JSON.stringify({ type: "user", message: { role: "user", content: prompt } }) + "\n");
       });
     } catch (e) { toolCtx = null; warmKill(); throw e; }
-    toolCtx = null;
+    toolCtx = null; w.onTool = null;
     const j = res.j;
     await saveUsage(res.lines.concat([j]), true);
     if (!j || j.is_error || j.subtype !== "success") {

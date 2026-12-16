@@ -245,7 +245,7 @@ const firebaseConfig={
 };
 const $=s=>document.querySelector(s);
 const esc=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const APP_VER="v30";
+const APP_VER="v31";
 const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
 
 /* ---------- state ---------- */
@@ -366,7 +366,7 @@ $("#health").addEventListener("click",e=>{ const b=e.target.closest("[data-h]");
 addEventListener("online",renderHealth); addEventListener("offline",renderHealth); setInterval(renderHealth,30000);
 
 /* 📲 auto-update: when a new version is published, show a loading cover and reload by itself (no need to close the app) */
-const NEWS={"v30":["المساعدة بقى اسمها هيام 👩 وبترد بصوت بنت","الأسئلة الجاهزة اتشالت من الشات","Claude بيرد أسرع، والصوت بيبدأ على طول من غير خروشة في الآخر","Claude بيرد أسرع، والصوت بيبدأ على طول من غير خروشة في الآخر","لو المايك مش شغال، البرنامج بيوريك تنزّل النسخة اللي فيها إذن المايك","كارت Claude فيه اسم الحساب والاستهلاك بيتحدث لوحده من حساب Claude","زرار الإرسال يمين والمايك شمال","Claude بيرد عليك بالصوت تلقائي 🔊","«🔄 حدّث دلوقتي» بقى بياخد ثواني","شريط فوق بيوضح مين متصل: النت، السيرفر، Zoho، Claude، Gemini","البرنامج بيتحدث لوحده من غير ما تقفله"]};
+const NEWS={"v31":["هيام بترد على الكلام العادي على طول، ولو السؤال محتاج ملفات بتقولك «ثانية يا بشمهندس، هشوف وأرجعلك»","المساعدة بقى اسمها هيام 👩 وبترد بصوت بنت","الأسئلة الجاهزة اتشالت من الشات","Claude بيرد أسرع، والصوت بيبدأ على طول من غير خروشة في الآخر","Claude بيرد أسرع، والصوت بيبدأ على طول من غير خروشة في الآخر","لو المايك مش شغال، البرنامج بيوريك تنزّل النسخة اللي فيها إذن المايك","كارت Claude فيه اسم الحساب والاستهلاك بيتحدث لوحده من حساب Claude","زرار الإرسال يمين والمايك شمال","Claude بيرد عليك بالصوت تلقائي 🔊","«🔄 حدّث دلوقتي» بقى بياخد ثواني","شريط فوق بيوضح مين متصل: النت، السيرفر، Zoho، Claude، Gemini","البرنامج بيتحدث لوحده من غير ما تقفله"]};
 let updBusy=false;
 async function checkUpdate(){
   if(updBusy||window.QM_DEMO||!navigator.onLine) return;
@@ -650,9 +650,12 @@ async function sayAsk(x){
   try{ await db.collection("tokens").doc(me.uid).set({ttsId:x.id,ttsAt:fb.firestore.FieldValue.serverTimestamp()},{merge:true}); }catch(_){ delete sayBusy[x.id]; renderChat(); return toast("الطلب ماوصلش"); }
   setTimeout(()=>{ if(sayBusy[x.id]){ delete sayBusy[x.id]; delete sayAuto[x.id]; renderChat(); toast("الصوت اتأخر — جرّب تاني"); } },60000);
 }
+const interimPlayed={};
 function voiceCheck(){
   for(const x of asksAll){
     if(!x.id) continue;
+    // «ثانية يا بشمهندس، هشوف وأرجعلك» — said right away while she looks in the files
+    if(x.interimSay&&!interimPlayed[x.id]&&x.status!=="done"){ interimPlayed[x.id]=1; if(chatOpenedAt&&voiceOn&&!sayNow&&x.want===chatEngine){ try{ sayStop(); const a=new Audio("data:audio/mpeg;base64,"+x.interimSay); sayAudio=a; a.play().catch(()=>{}); }catch(_){} } }
     if(sayNext&&sayNext.id===x.id&&sayParts(x)[sayNext.i]) sayPlay(x,sayNext.i);
     else if(sayNext&&sayNext.id===x.id&&x.tts!=="working") sayPlay(x,sayNext.i+1);
     if(hasSay(x)&&sayBusy[x.id]){ delete sayBusy[x.id]; if(sayAuto[x.id]){ delete sayAuto[x.id]; if(!$("#chat").classList.contains("hide")) sayPlay(x); } }
@@ -674,7 +677,8 @@ function renderChat(){
       const eg=/^claude-sub/.test(x.engine||"")?`<div style="margin-top:6px;font-size:11px;color:var(--mute)">✳ Claude (اشتراكك)${x.engine==="claude-sub+gemini"?" · استعان بـ ✦ Gemini":""}</div>`:x.engine==="claude"?'<div style="margin-top:6px;font-size:11px;color:var(--mute)">✳ Claude</div>':x.engine==="claude+gemini"?'<div style="margin-top:6px;font-size:11px;color:var(--mute)">✳ Claude · استعان بـ ✦ Gemini</div>':x.engine==="gemini"?'<div style="margin-top:6px;font-size:11px;color:var(--mute)">✦ Gemini</div>':"";
       const sp=x.status==="done"&&x.id?`<button class="say" data-say="${esc(x.id)}">${sayNow===x.id?"⏹️ وقّف":sayBusy[x.id]||(x.tts==="working"&&!hasSay(x))?"⏳ بيجهّز الصوت…":"🔊 اسمع الرد"}</button>`:"";
       h+=`<div class="msg a${x.status==="error"?" err":""}">${sp}${esc(x.a||"").replace(/\*\*(.+?)\*\*/g,"<b>$1</b>").replace(/^#{1,4} /gm,"")}${src}${eg}</div>`;
-    } else h+=`<div class="msg a"><span class="typing"><i></i><i></i><i></i></span> <span style="color:var(--mute);font-size:12.5px">${x.status==="working"?"بدوّر في الملفات…":(status.liveUntil>Date.now()?"وصل سؤالك…":"المساعد بيصحى، ممكن ياخد كام دقيقة…")}</span></div>`;
+    } else if(x.interim) h+=`<div class="msg a">${esc(x.interim)}<div style="margin-top:6px"><span class="typing"><i></i><i></i><i></i></span> <span style="color:var(--mute);font-size:12px">بدوّر في الملفات…</span></div></div>`;
+    else h+=`<div class="msg a"><span class="typing"><i></i><i></i><i></i></span> <span style="color:var(--mute);font-size:12.5px">${x.status==="working"?"بفكّر…":(status.liveUntil>Date.now()?"وصل سؤالك…":"المساعد بيصحى، ممكن ياخد كام دقيقة…")}</span></div>`;
     return h;
   }).join("");
   b.scrollTop=b.scrollHeight;
