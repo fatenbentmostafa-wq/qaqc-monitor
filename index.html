@@ -343,7 +343,7 @@ function openEvent(id){
   if(e.link&&e.type!=="del") h+=`<a class="btn pri" href="${esc(e.link)}" target="_blank" rel="noopener">↗ افتح في WorkDrive</a>`;
   else if(e.type==="del") h+=`<p class="sub" style="margin-top:10px">الملف ده اتمسح — لو محتاجه، الأدمن يقدر يرجّعه من سلة المهملات (Trash) في WorkDrive.</p>`;
   h+=`<button class="btn" id="closeM">قفل</button>`;
-  $("#menuSheet").innerHTML=h; $("#menu").classList.remove("hide");
+  $("#menuSheet").innerHTML=h; showSheet();
 }
 $("#readAll").addEventListener("click",()=>{ seen=Date.now(); LS.set("qm-seen",seen); renderFeed(); toast("اتعلّم الكل مقروء ✓"); });
 setInterval(renderStatus,60000);
@@ -368,11 +368,11 @@ function openMenu(){
     h+=`<div class="row2" style="margin-top:12px"><input class="inp" id="newEm" placeholder="إيميل الشخص" dir="ltr" type="email"></div><button class="btn pri" id="addEm">➕ ضيف</button>`;
   }
   h+=`<button class="btn danger" id="logout">تسجيل خروج</button><button class="btn" id="closeM">قفل</button>`;
-  $("#menuSheet").innerHTML=h; $("#menu").classList.remove("hide");
+  $("#menuSheet").innerHTML=h; showSheet();
 }
 $("#menuBtn").addEventListener("click",openMenu);
 $("#menu").addEventListener("click",async e=>{
-  if(e.target.id==="menu"||e.target.id==="closeM") return $("#menu").classList.add("hide");
+  if(e.target.id==="menu"||e.target.id==="closeM") return closeLayer("sheet");
   if(e.target.id==="logout"){
     try{ if(me) await db.collection("tokens").doc(me.uid).delete(); }catch(_){}
     try{ const FA=NP("FirebaseAuthentication"); FA&&await FA.signOut(); }catch(_){}
@@ -384,6 +384,18 @@ $("#menu").addEventListener("click",async e=>{
   const rm=e.target.dataset&&e.target.dataset.rm;
   if(rm){ await cfgRef.update({emails:fb.firestore.FieldValue.arrayRemove(rm)}); toast("اتشال ✓"); }
 });
+
+/* ---------- phone «back» closes what's open (sheet → chat → CRM tab) instead of leaving the app ---------- */
+function pushLayer(name){ try{ history.pushState({ov:name},""); }catch(e){} }
+function showSheet(){ const open=!$("#menu").classList.contains("hide"); $("#menu").classList.remove("hide"); if(!open) pushLayer("sheet"); }
+function hideTop(){
+  if(!$("#menu").classList.contains("hide")){ $("#menu").classList.add("hide"); return true; }
+  if(!$("#chat").classList.contains("hide")){ $("#chat").classList.add("hide"); return true; }
+  if(view==="crm"){ setView("feed",true); return true; }
+  return false;
+}
+function closeLayer(name){ if(history.state&&history.state.ov) history.back(); else hideTop(); }
+window.addEventListener("popstate",()=>{ hideTop(); });
 
 /* ---------- CRM units (from e-mail, checked against the newest dashboard) ---------- */
 let crm=[], crmAll=[], crmUnsub=null, crmFilt="all", crmMode="mail", view="feed";
@@ -439,7 +451,9 @@ function listenCRM(){
     crm=Object.values(by).sort((a,b)=>b.at-a.at); renderCRM();
   },()=>{});
 }
-function setView(v){
+function setView(v,fromBack){
+  if(v==="crm"&&view!=="crm"&&!fromBack) pushLayer("view");
+  else if(v==="feed"&&view==="crm"&&!fromBack&&history.state&&history.state.ov==="view"){ history.back(); return; }
   view=v; document.querySelectorAll("#views button").forEach(b=>b.classList.toggle("on",b.dataset.v===v));
   $("#feedView").classList.toggle("hide",v!=="feed"); $("#crmView").classList.toggle("hide",v!=="crm");
   if(v==="crm"){ listenCRM(); renderCRM(); }
@@ -458,7 +472,7 @@ $("#crmFeed").addEventListener("click",e=>{
   <dl class="det">${row("الحالة",crmOk(x)?"✅ متحدث":"⚠️ "+(x.dashNote||"لسه مش متحدث"))}${row("المرحلة في الداشبورد",x.dashStage)}${row("تاريخ الـ CRM في الداشبورد",x.dashCrmDate)}${row("تاريخ Ready for Handover",x.dashHoDate)}${row("ملف الداشبورد",x.dashFile)}</dl>`;
   if(x.dashLink) h+=`<a class="btn pri" href="${esc(x.dashLink)}" target="_blank" rel="noopener">↗ افتح الداشبورد</a>`;
   h+=`<button class="btn" id="closeM">قفل</button>`;
-  $("#menuSheet").innerHTML=h; $("#menu").classList.remove("hide");
+  $("#menuSheet").innerHTML=h; showSheet();
 });
 
 /* ---------- assistant chat ---------- */
@@ -486,7 +500,7 @@ function listenAsks(){
 }
 function openChat(){
   if(!me) return toast("سجّل دخول الأول");
-  $("#chat").classList.remove("hide"); listenAsks(); renderChat();
+  $("#chat").classList.remove("hide"); pushLayer("chat"); listenAsks(); renderChat();
   const kb=status.kbTotal?` · فاهم ${status.kbTotal-(status.kbLeft||0)} من ${status.kbTotal} ملف`:"";
   $("#chatSub").textContent="بيرد من ملفات الفولدر"+kb;
 }
@@ -544,7 +558,7 @@ $("#chatMic").addEventListener("click",()=>{ if(rec||srObj) finishVoice(true); e
 $("#recStop").addEventListener("click",()=>finishVoice(true));
 $("#recCancel").addEventListener("click",()=>finishVoice(false));
 $("#askBtn").addEventListener("click",openChat);
-$("#chatClose").addEventListener("click",()=>$("#chat").classList.add("hide"));
+$("#chatClose").addEventListener("click",()=>closeLayer("chat"));
 $("#chatSend").addEventListener("click",()=>sendAsk());
 $("#chatQ").addEventListener("keydown",e=>{ if(e.key==="Enter"&&!e.shiftKey){ e.preventDefault(); sendAsk(); } });
 $("#chatQ").addEventListener("input",e=>{ e.target.style.height="auto"; e.target.style.height=Math.min(e.target.scrollHeight,120)+"px"; });

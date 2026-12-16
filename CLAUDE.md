@@ -82,6 +82,8 @@ A **read-only notification app**. It watches one Zoho WorkDrive folder and every
   - «Nouby» has unit codes like CC-VC-177/1 with status and HO date; «HO Schedule» has client handovers; «QC Monitoring» has the Milestone 2 CRM stages.
 - Logs: `gh api repos/fatenbentmostafa-wq/qaqc-monitor/actions/jobs/<job id>/logs` (never print secrets).
 
+- **Back button**: opening a sheet (`showSheet`), the chat or the CRM tab pushes a history step (`pushLayer`). The phone/browser «back» fires `popstate` → `hideTop()`, which closes the sheet, then the chat, then the CRM tab. UI close buttons use `closeLayer()`, which calls `history.back()`.
+
 ## How to deploy
 - Commit and push to `main` with `git -c push.negotiate=true push origin HEAD:main`. End commit messages with the attribution lines the session gives you.
 - Verify with `gh api repos/fatenbentmostafa-wq/qaqc-monitor/commits/<sha>/check-runs`.
