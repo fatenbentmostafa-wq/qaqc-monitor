@@ -162,11 +162,12 @@ export function makeKB({ db, admin, zget, API, pathOf }) {
     if (lastErr && /429/.test(lastErr.message)) throw new Error("Gemini busy (free limit) — " + lastErr.message.slice(0, 120));
     throw lastErr || new Error("no gemini model");
   }
+  const noThink = new Set();
   async function askGeminiModel(key, model, system, messages) {
     const body = { systemInstruction: { parts: [{ text: system }] },
       contents: messages.map(m => ({ role: m.role === "assistant" ? "model" : "user", parts: [{ text: m.content }] })),
-      generationConfig: { maxOutputTokens: 2000, temperature: 0.2 } };
-    let last429 = "";
+      generationConfig: { maxOutputTokens: 2000, temperature: 0.2, ...(noThink.has(model) ? {} : { thinkingConfig: { thinkingLevel: "low" } }) } };
+    let last429 = ""; const t0 = Date.now();
     for (let i = 0; i < 3; i++) {
       const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, { method: "POST",
         headers: { "x-goog-api-key": key, "content-type": "application/json" }, body: JSON.stringify(body) });
@@ -177,9 +178,11 @@ export function makeKB({ db, admin, zget, API, pathOf }) {
         await new Promise(s => setTimeout(s, 6000)); continue;
       }
       if (r.status >= 500) { await new Promise(s => setTimeout(s, 4000 * (i + 1))); continue; }
+      if (r.status === 400 && /thinking/i.test(j.error?.message || "") && !noThink.has(model)) { noThink.add(model); return askGeminiModel(key, model, system, messages); }
       if (r.status === 404 || r.status === 403 || (r.status === 400 && /model|not supported|free tier/i.test(j.error?.message || ""))) throw new Error("model-refused " + r.status + ": " + (j.error?.message || "").slice(0, 120));
       if (!r.ok) throw new Error("Gemini " + r.status + ": " + (j.error?.message || "").slice(0, 150));
       const t = (j.candidates?.[0]?.content?.parts || []).map(p => p.text || "").join("").trim();
+      console.log(`gemini ${model}: ${r.status} in ${Date.now() - t0} ms`);
       if (!t) throw new Error("Gemini empty answer (" + (j.candidates?.[0]?.finishReason || "?") + ")");
       return t;
     }
