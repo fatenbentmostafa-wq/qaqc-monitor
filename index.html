@@ -79,6 +79,15 @@ a.btn{text-align:center;text-decoration:none;box-sizing:border-box}
 .st-ok{color:var(--add)} .st-bad{color:#FBBF24}
 .pill{display:inline-block;margin-top:6px;padding:4px 9px;border-radius:9px;font-size:12px;font-weight:700}
 .pill.ok{background:#34D3991A;color:var(--add)} .pill.bad{background:#FBBF241A;color:#FBBF24}
+.mail{background:var(--card);border:1px solid var(--line);border-radius:16px;margin-bottom:10px;overflow:hidden}
+.mh{display:flex;align-items:center;gap:10px;padding:11px 12px;border-bottom:1px solid var(--line);background:var(--card2)}
+.mh b{display:block;font-size:14px} .mh small{color:var(--mute);font-size:12px}
+.mn{min-width:34px;height:34px;border-radius:10px;background:var(--acc);color:#1A1200;font-weight:800;display:grid;place-items:center;font-size:13px}
+.mc{white-space:nowrap}
+.mrow{display:flex;align-items:center;gap:10px;padding:10px 14px;border-top:1px solid #22304D66;cursor:pointer;font-size:14px}
+.mrow:first-of-type{border-top:0}
+.mrow b{direction:ltr} .mrow .z{color:var(--mute);font-size:12.5px;direction:ltr} .mrow .u{flex:1;color:var(--mute);font-size:12.5px}
+.mrow .s{font-size:15px}
 .empty{text-align:center;color:var(--mute);padding:50px 20px}
 .empty .big{font-size:40px;margin-bottom:8px}
 .more{display:block;margin:12px auto;padding:9px 18px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--mute)}
@@ -377,7 +386,7 @@ $("#menu").addEventListener("click",async e=>{
 });
 
 /* ---------- CRM units (from e-mail, checked against the newest dashboard) ---------- */
-let crm=[], crmUnsub=null, crmFilt="all", view="feed";
+let crm=[], crmAll=[], crmUnsub=null, crmFilt="all", crmMode="mail", view="feed";
 const crmOk=x=>x.dash==="ok";
 function renderCRM(){
   const bad=crm.filter(x=>!crmOk(x)).length;
@@ -386,7 +395,24 @@ function renderCRM(){
   const nC=crm.filter(x=>x.kind!=="ho").length, nH=crm.length-nC;
   const uC=crm.filter(x=>x.kind!=="ho").reduce((a,x)=>a+(+x.units||0),0), uH=crm.filter(x=>x.kind==="ho").reduce((a,x)=>a+(+x.units||0),0);
   $("#crmStats").innerHTML=`<div class="stat"><b style="color:var(--acc2)">${nC}</b><span>🔍 مبنى للـ CRM${uC?`<br>${uC} وحدة`:""}</span></div><div class="stat"><b style="color:var(--acc)">${nH}</b><span>🔑 مبنى Handover${uH?`<br>${uH} وحدة`:""}</span></div><div class="stat add"><b>${crm.length-bad}</b><span>متحدث ✅</span></div><div class="stat del"><b style="color:#FBBF24">${bad}</b><span>مش متحدث ⚠️</span></div>`;
-  $("#crmChips").innerHTML=[["all","الكل"],["bad","⚠️ مش متحدث"],["crm","🔍 CRM"],["ho","🔑 Handover"],["ok","✅ متحدث"]].map(([k,l])=>`<button class="chip${crmFilt===k?" on":""}" data-cf="${k}">${l}</button>`).join("");
+  $("#crmChips").innerHTML=`<button class="chip${crmMode==="mail"?" on":""}" data-cm="mail">📨 بترتيب الإيميلات</button><button class="chip${crmMode==="bld"?" on":""}" data-cm="bld">🏢 بالمباني</button><span style="width:1px;background:var(--line);margin:0 4px"></span>`+[["all","الكل"],["bad","⚠️ مش متحدث"],["crm","🔍 CRM"],["ho","🔑 Handover"],["ok","✅ متحدث"]].map(([k,l])=>`<button class="chip${crmFilt===k?" on":""}" data-cf="${k}">${l}</button>`).join("");
+  const pass=x=>crmFilt==="all"||(crmFilt==="ok"&&crmOk(x))||(crmFilt==="bad"&&!crmOk(x))||(crmFilt==="ho"&&x.kind==="ho")||(crmFilt==="crm"&&x.kind!=="ho");
+  if(crmMode==="mail"){
+    // one card per e-mail from Luqman, numbered in the order they were sent (#1 = the first)
+    const mails={}; for(const x of crmAll){ (mails[x.msgId||x.id]||(mails[x.msgId||x.id]={at:x.at,from:x.from,subject:x.subject,items:[]})).items.push(x); }
+    const order=Object.values(mails).sort((a,b)=>a.at-b.at); order.forEach((m,i)=>m.n=i+1);
+    const shown=order.slice().reverse().map(m=>({...m,items:m.items.filter(pass)})).filter(m=>m.items.length);
+    if(!shown.length){ $("#crmFeed").innerHTML=`<div class="empty"><div class="big">📭</div>${crmAll.length?"مفيش حاجة بالفلتر ده":"لسه مفيش إيميلات متسجلة — أول ما يوصل إيميل من لقمان هيظهر هنا"}</div>`; return; }
+    $("#crmFeed").innerHTML=shown.map(m=>{
+      const full=new Date(m.at).toLocaleString("ar-EG",{weekday:"long",day:"numeric",month:"long",hour:"numeric",minute:"2-digit"});
+      const rows=m.items.sort((a,b)=>(a.kind===b.kind?0:a.kind==="ho"?1:-1)||String(a.zone).localeCompare(b.zone)||a.building.localeCompare(b.building)).map(x=>{
+        const ho=x.kind==="ho";
+        return `<div class="mrow" data-crm="${esc(x.id)}"><span class="k">${ho?"🔑":"🔍"}</span><b>${esc(x.building)}</b><span class="z">${x.zone?esc(x.zone):""}</span><span class="u">${x.units?esc(x.units)+" وحدة":""}</span><span class="s ${crmOk(x)?"ok":"bad"}">${crmOk(x)?"✅":"⚠️"}</span></div>`;}).join("");
+      const nH=m.items.filter(x=>x.kind==="ho").length, nC=m.items.length-nH;
+      return `<div class="mail"><div class="mh"><span class="mn">#${m.n}</span><div style="flex:1"><b>${esc(m.from||"Luqman Mohamed")}</b><small>${full}</small></div><small class="mc">${nC?`🔍 ${nC}`:""} ${nH?`🔑 ${nH}`:""}</small></div>${rows}</div>`;
+    }).join("");
+    return;
+  }
   const list=crm.filter(x=>crmFilt==="all"||(crmFilt==="ok"&&crmOk(x))||(crmFilt==="bad"&&!crmOk(x))||(crmFilt==="ho"&&x.kind==="ho")||(crmFilt==="crm"&&x.kind!=="ho"));
   if(!list.length){ $("#crmFeed").innerHTML=`<div class="empty"><div class="big">📭</div>${crm.length?"مفيش حاجة بالفلتر ده":"لسه مفيش إيميلات CRM متسجلة — أول ما يوصل إيميل هيظهر هنا"}</div>`; return; }
   let h="", last="";
@@ -406,6 +432,7 @@ function listenCRM(){
   if(crmUnsub||!db) return;
   crmUnsub=db.collection("crm").orderBy("at","desc").limit(500).onSnapshot(q=>{
     const all=q.docs.map(d=>{const x=d.data(); return {...x,id:d.id,at:x.at&&x.at.toMillis?x.at.toMillis():+x.at};});
+    crmAll=all;
     const by={};
     for(const x of all){ const k=x.building+"|"+(x.kind||"crm"); if(!by[k]) by[k]={...x,times:0,firstAt:x.at}; by[k].times++; by[k].firstAt=Math.min(by[k].firstAt,x.at); if(!by[k].units&&x.units) by[k].units=x.units; }
     crm=Object.values(by).sort((a,b)=>b.at-a.at); renderCRM();
@@ -417,10 +444,10 @@ function setView(v){
   if(v==="crm"){ listenCRM(); renderCRM(); }
 }
 $("#views").addEventListener("click",e=>{ const b=e.target.closest("[data-v]"); if(b) setView(b.dataset.v); });
-$("#crmChips").addEventListener("click",e=>{ const b=e.target.closest("[data-cf]"); if(b){ crmFilt=b.dataset.cf; renderCRM(); } });
+$("#crmChips").addEventListener("click",e=>{ const m=e.target.closest("[data-cm]"); if(m){ crmMode=m.dataset.cm; renderCRM(); return; } const b=e.target.closest("[data-cf]"); if(b){ crmFilt=b.dataset.cf; renderCRM(); } });
 $("#crmFeed").addEventListener("click",e=>{
   const c=e.target.closest("[data-crm]"); if(!c) return;
-  const x=crm.find(y=>y.id===c.dataset.crm); if(!x) return;
+  let x=crm.find(y=>y.id===c.dataset.crm); if(!x){ const r=crmAll.find(y=>y.id===c.dataset.crm); if(!r) return; x=crm.find(y=>y.building===r.building&&(y.kind||"crm")===(r.kind||"crm"))||r; }
   const full=new Date(x.at).toLocaleString("ar-EG",{weekday:"long",day:"numeric",month:"long",hour:"numeric",minute:"2-digit"});
   const row=(k,v)=>v?`<dt>${k}</dt><dd>${esc(v)}</dd>`:"";
   const ho=x.kind==="ho";
@@ -603,7 +630,7 @@ function demo(){
   me={uid:"demo",email:"kareem@example.com"};
   cfg={owner:"demo",ownerEmail:"kareem@example.com",emails:["kareem@example.com","eng.ahmed@example.com"],folderName:"Cali Coast · QA-QC"};
   status={lastRun:Date.now()-3*6e4,ok:true};
-  if(window.QM_CRM){ crm=window.QM_CRM.map((x,i)=>({...x,id:"c"+i})); renderCRM(); }
+  if(window.QM_CRM){ crmAll=window.QM_CRM.map((x,i)=>({...x,id:"c"+i})); crm=crmAll; renderCRM(); }
   events=window.QM_DEMO.map((e,i)=>({...e,id:e.id||"d"+i})); seen=Date.now()-50*6e4; renderAll();
 }
 if("serviceWorker" in navigator&&!window.QM_DEMO) navigator.serviceWorker.register("sw.js").catch(()=>{});

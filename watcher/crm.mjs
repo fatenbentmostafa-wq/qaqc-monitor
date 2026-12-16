@@ -4,6 +4,7 @@ import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
 
 const MAIL = process.env.ZOHO_MAIL_API || "https://mail.zoho.com/api";
+const SENDERS = ["luqman.mohamed@medicon.co"];   // only these senders count
 const SUBJECTS = [
   { kind: "crm", re: /units\s+submitted\s+to\s+crm/i, search: "Units Submitted to CRM" },
 ];
@@ -33,35 +34,35 @@ export function makeCRM({ db, admin, zget, notify }) {
 
   // «Zone: 3A - 1 … Building : 448 Ready for inspection … Total 14 units» (several blocks per mail).
   // Only the new part of a reply: cut at the quoted older message.
-  // Lenient on purpose: «Building : 448», «Bldg 448», «B-448», «B448 & B449», «Buildings 448, 449 / 450», tables…
-  const HO = /hand\s*-?\s*(?:ing\s*)?over|\bh\s*\.?\s*o\b|ready\s+for\s+(?:delivery|hand)|تسليم|هاند/i;
-  const INSP = /inspect|crm\s*snag|ready\s+for\s+crm|submitted\s+to\s+crm|معاينة|فحص/i;
+  // Kareem: look ONLY at the block «Zone: 1C-2 / Building : B 255 Ready for Handing Over. / Total units : 5».
+  // A building line starts with «Building(s)/Bldg»; numbers are taken from it (B 255, B-255, 448 & 449…).
+  const HO = /hand\s*-?\s*(?:ing\s*)?over|\bh\s*\.?\s*o\b|تسليم/i;
+  const INSP = /inspect|معاينة|فحص/i;
   function parse(text) {
-    const cut = text.search(/\n\s*(On .{2,160} wrote:|-{2,}\s*Original Message|From:\s.+\n\s*(Sent|Date):|---- On |\n-{4,}\s*\n?From:)/i);
+    const cut = text.search(/\n\s*(On .{2,160} wrote:|-{2,}\s*Original Message|From:\s.+\n\s*(Sent|Date|To):|---- On |From:\s*.+<.+@.+>)/i);
     const body = cut > 0 ? text.slice(0, cut) : text;
     const lines = body.split("\n").map(l => l.trim()).filter(Boolean);
-    const mailHO = HO.test(body), mailINSP = INSP.test(body);
+    const intro = lines.slice(0, 6).join(" ");
+    const mailKind = HO.test(intro) && !INSP.test(intro) ? "ho" : "crm";
     const out = [];
-    let zone = "", section = "";
+    let zone = "";
     for (let i = 0; i < lines.length; i++) {
       const l = lines[i];
-      const z = /zone\s*[:\-]?\s*([0-9]{1,2}\s*[A-Z]\s*-?\s*\d)/i.exec(l);
-      if (z) zone = z[1].replace(/\s+/g, "").toUpperCase().replace(/^(\d+[A-Z])(\d)$/, "$1-$2");
-      // a heading like «Ready for Handover:» / «Ready for inspection:» applies to the lines under it
-      if (HO.test(l) && !/\d{3}/.test(l)) section = "ho";
-      else if (INSP.test(l) && !/\d{3}/.test(l)) section = "crm";
-      const nums = [];
-      const re1 = /\b(?:b(?:ui)?ld(?:in)?g?s?|b)\s*\.?\s*(?:no\.?|number|#)?\s*[:\-#]?\s*((?:\d{3}\s*(?:[,&/+]|and|-(?=\s*b?\d{3})|\s)\s*b?\s*-?\s*)*\d{3})\b/gi;
-      let m;
-      while ((m = re1.exec(l))) for (const n of m[1].match(/\d{3}/g) || []) nums.push(n);
-      if (!nums.length && /^\W*\d{3}\W*$/.test(l) && /zone|building|bldg/i.test(lines.slice(Math.max(0, i - 3), i).join(" "))) nums.push(l.match(/\d{3}/)[0]); // a table cell with just «448»
+      const z = /^\W*zone\s*[:\-]?\s*([0-9]{1,2}\s*[A-Z]\s*-?\s*\d)\b/i.exec(l);
+      if (z) { zone = z[1].replace(/\s+/g, "").toUpperCase().replace(/^(\d+[A-Z])(\d)$/, "$1-$2"); continue; }
+      const b = /^\W*(?:buildings?|bldgs?\.?)\s*(?:no\.?|number|#)?\s*[:\-]?\s*(.*)$/i.exec(l);
+      if (!b) continue;
+      const head = b[1].split(/ready|is\s|are\s|:/i)[0];          // only the part with the numbers
+      const nums = [...new Set(head.match(/\d{3}/g) || [])];
       if (!nums.length) continue;
       let units = null;
-      for (let k = i; k < Math.min(lines.length, i + 4); k++) { const t = /(?:total\s*:?\s*)?(\d{1,4})\s*units?\b/i.exec(lines[k]) || /total\s*(?:no\.?\s*of\s*)?units?\s*[:\-=]?\s*(\d{1,4})/i.exec(lines[k]); if (t) { units = +t[1]; break; } }
-      const near = lines.slice(i, i + 3).join(" ");
-      const kind = HO.test(l) ? "ho" : INSP.test(l) ? "crm" : section ? section : HO.test(near) ? "ho" : INSP.test(near) ? "crm" : mailHO && !mailINSP ? "ho" : "crm";
-      const uniq = [...new Set(nums)];
-      for (const n of uniq) out.push({ building: "B" + n, zone, kind, units: uniq.length === 1 ? units : null, note: /re-?\s*submit/i.test(l) ? "Re-submitted" : "" });
+      for (let k = i; k < Math.min(lines.length, i + 3); k++) {
+        if (k > i && /^\W*(?:buildings?|bldgs?|zone)\b/i.test(lines[k])) break;
+        const t = /total\s*(?:no\.?\s*of\s*)?units?\s*[:\-=]?\s*(\d{1,4})/i.exec(lines[k]) || /total\s*:?\s*(\d{1,4})\s*units?/i.exec(lines[k]);
+        if (t) { units = +t[1]; break; }
+      }
+      const kind = HO.test(l) ? "ho" : INSP.test(l) ? "crm" : mailKind;
+      for (const n of nums) out.push({ building: "B" + n, zone, kind, units: nums.length === 1 ? units : null, note: /re-?\s*submit/i.test(l) ? "Re-submitted" : "" });
     }
     const seen = new Set();
     return out.filter(x => !seen.has(x.building + x.kind) && seen.add(x.building + x.kind));
@@ -121,10 +122,10 @@ export function makeCRM({ db, admin, zget, notify }) {
     catch (e) { if (/401|403|INVALID_OAUTHSCOPE|scope/i.test(e.message)) { console.log("crm: mail not connected yet"); return; } throw e; }
     let meta = (await metaRef.get()).data() || {};
     let quiet = false;
-    if (meta.v !== 4) {   // v4: lenient parser (CRM + Handover) → rebuild once, without push spam
+    if (meta.v !== 5) {   // v5: only Luqman, only the Zone/Building block: lenient parser (CRM + Handover) → rebuild once, without push spam
       const old = await col.get();
       for (let i = 0; i < old.docs.length; i += 400) { const b = db.batch(); old.docs.slice(i, i + 400).forEach(d => b.delete(d.ref)); await b.commit(); }
-      meta = {}; quiet = true; console.log("crm: rebuilding list (v4)");
+      meta = {}; quiet = true; console.log("crm: rebuilding list (v5)");
     }
     const done = new Set(meta.done || []);
     const found = [];
@@ -138,7 +139,7 @@ export function makeCRM({ db, admin, zget, notify }) {
         }
       } catch (e) { console.log("crm: search failed, scanning inbox:", e.message); }
       if (!list.length) list = ((await mget(tok, `/accounts/${acc}/messages/view?limit=150`)).data || []);
-      for (const m of list) if (S.re.test(m.subject || "")) found.push({ ...m, kind: S.kind });
+      for (const m of list) if (S.re.test(m.subject || "") && SENDERS.includes(String(m.fromAddress || "").toLowerCase().trim())) found.push(m);
     }
     const dash = await dashboard(tok, items, download).catch(e => { console.log("crm: dashboard read failed:", e.message); return null; });
     const fresh = [];
@@ -151,7 +152,7 @@ export function makeCRM({ db, admin, zget, notify }) {
       const at = +m.receivedTime || Date.now();
       for (const u of units) {
         const prev = (await col.where("building", "==", u.building).get()).docs.filter(d => d.get("kind") === u.kind);
-        const entry = { ...u, at, resent: prev.length > 0, from: m.sender || m.fromAddress || "", subject: String(m.subject || "").slice(0, 200), msgId: m.messageId };
+        const entry = { ...u, at, resent: prev.length > 0, fromAddr: String(m.fromAddress || "").toLowerCase(), from: m.sender || m.fromAddress || "", subject: String(m.subject || "").slice(0, 200), msgId: m.messageId };
         const st = check(entry, dash);
         await col.doc(`${m.messageId}_${u.building}_${u.kind}`).set({ ...entry, ...st, at: admin.firestore.Timestamp.fromMillis(at), checkedAt: admin.firestore.FieldValue.serverTimestamp() });
         fresh.push({ ...entry, ...st });
@@ -166,7 +167,7 @@ export function makeCRM({ db, admin, zget, notify }) {
         if (st.dash !== e.dash || st.dashFile !== e.dashFile) await d.ref.update({ ...st, checkedAt: admin.firestore.FieldValue.serverTimestamp() });
       }
     }
-    await metaRef.set({ v: 4, done: [...done].slice(-500), at: Date.now() });
+    await metaRef.set({ v: 5, done: [...done].slice(-500), at: Date.now() });
     if (fresh.length) { const c = k => fresh.filter(f => f.kind === k).length; console.log(`crm: new entries ${fresh.length} (crm ${c("crm")}, handover ${c("ho")}, in dashboard ${fresh.filter(f => f.dash === "ok").length})${quiet ? " — rebuild, no push" : ""}`); }
     if (fresh.length && !quiet) {
       const lines = fresh.slice(0, 4).map(f => `${f.kind === "ho" ? "🔑" : "🔍"} ${f.building}${f.units ? ` (${f.units} وحدة)` : ""} — ${f.dash === "ok" ? "✅ متحدث" : "⚠️ مش متحدث في الداشبورد"}`);
