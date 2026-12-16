@@ -35,14 +35,32 @@ export function makeCRM({ db, admin, zget, notify }) {
   // «Zone: 3A - 1 … Building : 448 Ready for inspection … Total 14 units» (several blocks per mail).
   // Only the new part of a reply: cut at the quoted older message.
   // Kareem: look ONLY at the block «Zone: 1C-2 / Building : B 255 Ready for Handing Over. / Total units : 5».
-  // A building line starts with «Building(s)/Bldg»; numbers are taken from it (B 255, B-255, 448 & 449…).
+  // Every reply quotes the whole thread («From: … / Date: …» or «---- On <date> … wrote ----»), so each mail is
+  // split into its quoted messages; each one keeps its own sender and date → the full history back to the start.
   const HO = /hand\s*-?\s*(?:ing\s*)?over|\bh\s*\.?\s*o\b|تسليم/i;
   const INSP = /inspect|معاينة|فحص/i;
-  function parse(text) {
-    const cut = text.search(/\n\s*(On .{2,160} wrote:|-{2,}\s*Original Message|From:\s.+\n\s*(Sent|Date|To):|---- On |From:\s*.+<.+@.+>)/i);
-    const body = cut > 0 ? text.slice(0, cut) : text;
-    const lines = body.split("\n").map(l => l.trim()).filter(Boolean);
-    const intro = lines.slice(0, 6).join(" ");
+  function segments(text, topFrom, topAt) {
+    const lines = text.split("\n").map(l => l.trim()).filter(Boolean);
+    const segs = [{ from: topFrom, at: topAt, lines: [] }];
+    for (let i = 0; i < lines.length; i++) {
+      const l = lines[i];
+      const on = /^-{2,}\s*On\s+(.+?\d{1,2}:\d{2}(?::\d{2})?\s*[+-]?\d{0,4})\s+(.*?)\s*<\s*([^>\s]+@[^>\s]+)\s*>\s*wrote/i.exec(l);
+      if (on) { segs.push({ from: on[3].toLowerCase(), at: Date.parse(on[1]) || 0, lines: [] }); continue; }
+      const fr = /^From:\s*.*?<\s*([^>\s]+@[^>\s]+)\s*>/i.exec(l);
+      if (fr) {
+        let at = 0, j = i + 1;
+        for (; j < Math.min(lines.length, i + 6); j++) { const d = /^(?:Date|Sent):\s*(.+)$/i.exec(lines[j]); if (d) { at = Date.parse(d[1]) || 0; } if (/^Subject:/i.test(lines[j])) break; }
+        segs.push({ from: fr[1].toLowerCase(), at, lines: [] });
+        i = j;                       // skip the header lines (To/Cc/Date/Subject)
+        continue;
+      }
+      if (/^(?:On .{2,160} wrote:|-{2,}\s*Original Message)/i.test(l)) { segs.push({ from: "", at: 0, lines: [] }); continue; }
+      segs[segs.length - 1].lines.push(l);
+    }
+    return segs;
+  }
+  function parseLines(lines) {
+    const intro = lines.slice(0, 4).join(" ");
     const mailKind = HO.test(intro) && !INSP.test(intro) ? "ho" : "crm";
     const out = [];
     let zone = "";
@@ -50,23 +68,28 @@ export function makeCRM({ db, admin, zget, notify }) {
       const l = lines[i];
       const z = /^\W*zone\s*[:\-]?\s*([0-9]{1,2}\s*[A-Z]\s*-?\s*\d)\b/i.exec(l);
       if (z) { zone = z[1].replace(/\s+/g, "").toUpperCase().replace(/^(\d+[A-Z])(\d)$/, "$1-$2"); continue; }
-      const b = /^\W*(?:buildings?|bldgs?\.?)\s*(?:no\.?|number|#)?\s*[:\-]?\s*(.*)$/i.exec(l);
+      const b = /^\W*(?:buildings?|bldgs?\.?)\s*(?:no\.?|number|#)?\s*[:\-]?\s*(.*)$/i.exec(l) || /^\s*:\s*(b\s*-?\s*\d{3}.*)$/i.exec(l);   // «: B 256 …» continues the line above
       if (!b) continue;
-      const head = b[1].split(/ready|is\s|are\s|:/i)[0];          // only the part with the numbers
-      const nums = [...new Set(head.match(/\d{3}/g) || [])];
+      const head = b[1].split(/ready|is\s|are\s/i)[0];
+      const nums = [...new Set(head.match(/\b\d{3}\b/g) || [])];
       if (!nums.length) continue;
       let units = null;
-      for (let k = i; k < Math.min(lines.length, i + 3); k++) {
-        if (k > i && /^\W*(?:buildings?|bldgs?|zone)\b/i.test(lines[k])) break;
+      const same = /(\d{1,4})\s*units?\b/i.exec(l.split(/ready/i)[1] || "");
+      if (same) units = +same[1];
+      for (let k = i + 1; !units && k < Math.min(lines.length, i + 3); k++) {
+        if (/^\W*(?:buildings?|bldgs?|zone)\b/i.test(lines[k]) || /^\s*:\s*b\s*-?\s*\d{3}/i.test(lines[k])) break;
         const t = /total\s*(?:no\.?\s*of\s*)?units?\s*[:\-=]?\s*(\d{1,4})/i.exec(lines[k]) || /total\s*:?\s*(\d{1,4})\s*units?/i.exec(lines[k]);
-        if (t) { units = +t[1]; break; }
+        if (t) units = +t[1];
       }
-      const kind = HO.test(l) ? "ho" : INSP.test(l) ? "crm" : mailKind;
-      for (const n of nums) out.push({ building: "B" + n, zone, kind, units: nums.length === 1 ? units : null, note: /re-?\s*submit/i.test(l) ? "Re-submitted" : "" });
+      const nextCont = /^\s*:\s*b\s*-?\s*\d{3}/i.test(lines[i + 1] || "") ? lines[i + 1] : "";
+      const kind = HO.test(l) ? "ho" : INSP.test(l) ? "crm" : HO.test(nextCont) ? "ho" : INSP.test(nextCont) ? "crm" : mailKind;
+      for (const n of nums) out.push({ building: "B" + n, zone, kind, units: nums.length === 1 ? units : null, groupUnits: nums.length > 1 ? units : null, group: nums.length > 1 ? nums.map(n => "B" + n).join(" & ") : "" });
     }
     const seen = new Set();
     return out.filter(x => !seen.has(x.building + x.kind) && seen.add(x.building + x.kind));
   }
+  // compat: parse(text) = the top message only
+  function parse(text) { return parseLines(segments(text, "", 0)[0].lines); }
 
   // newest dashboard → { file, date, rows: { B448: {zone, units, stage, crmDate, snagDate, hoDate} } }
   let dashCache = null;
@@ -122,10 +145,10 @@ export function makeCRM({ db, admin, zget, notify }) {
     catch (e) { if (/401|403|INVALID_OAUTHSCOPE|scope/i.test(e.message)) { console.log("crm: mail not connected yet"); return; } throw e; }
     let meta = (await metaRef.get()).data() || {};
     let quiet = false;
-    if (meta.v !== 5) {   // v5: only Luqman, only the Zone/Building block: lenient parser (CRM + Handover) → rebuild once, without push spam
+    if (meta.v !== 6) {   // v6: whole thread history from the quoted messages: lenient parser (CRM + Handover) → rebuild once, without push spam
       const old = await col.get();
       for (let i = 0; i < old.docs.length; i += 400) { const b = db.batch(); old.docs.slice(i, i + 400).forEach(d => b.delete(d.ref)); await b.commit(); }
-      meta = {}; quiet = true; console.log("crm: rebuilding list (v5)");
+      meta = {}; quiet = true; console.log("crm: rebuilding list (v6)");
     }
     const done = new Set(meta.done || []);
     const found = [];
@@ -142,20 +165,27 @@ export function makeCRM({ db, admin, zget, notify }) {
       for (const m of list) if (S.re.test(m.subject || "") && SENDERS.includes(String(m.fromAddress || "").toLowerCase().trim())) found.push(m);
     }
     const dash = await dashboard(tok, items, download).catch(e => { console.log("crm: dashboard read failed:", e.message); return null; });
-    const fresh = [];
+    const fresh = [], seenIds = new Set();
     for (const m of found.sort((a, b) => +a.receivedTime - +b.receivedTime)) {
       if (done.has(m.messageId)) continue;
       let html = "";
       try { html = (await mget(tok, `/accounts/${acc}/folders/${m.folderId}/messages/${m.messageId}/content`)).data?.content || ""; }
       catch (e) { console.log("crm: content failed:", e.message); continue; }
-      const units = parse(strip(html));
-      const at = +m.receivedTime || Date.now();
-      for (const u of units) {
-        const prev = (await col.where("building", "==", u.building).get()).docs.filter(d => d.get("kind") === u.kind);
-        const entry = { ...u, at, resent: prev.length > 0, fromAddr: String(m.fromAddress || "").toLowerCase(), from: m.sender || m.fromAddress || "", subject: String(m.subject || "").slice(0, 200), msgId: m.messageId };
-        const st = check(entry, dash);
-        await col.doc(`${m.messageId}_${u.building}_${u.kind}`).set({ ...entry, ...st, at: admin.firestore.Timestamp.fromMillis(at), checkedAt: admin.firestore.FieldValue.serverTimestamp() });
-        fresh.push({ ...entry, ...st });
+      const segs = segments(strip(html), String(m.fromAddress || "").toLowerCase().trim(), +m.receivedTime || Date.now());
+      for (const sg of segs) {
+        if (!SENDERS.includes(sg.from) || !sg.at) continue;
+        const sid = "s" + Math.floor(sg.at / 60000);              // same quoted message in many replies → same id
+        for (const u of parseLines(sg.lines)) {
+          const id = `${sid}_${u.building}_${u.kind}`;
+          if (seenIds.has(id)) continue;
+          seenIds.add(id);
+          const ref = col.doc(id);
+          if ((await ref.get()).exists) continue;
+          const entry = { ...u, at: sg.at, msgId: sid, from: "Luqman Mohamed", fromAddr: sg.from, subject: String(m.subject || "").slice(0, 200) };
+          const st = check(entry, dash);
+          await ref.set({ ...entry, ...st, at: admin.firestore.Timestamp.fromMillis(sg.at), checkedAt: admin.firestore.FieldValue.serverTimestamp() });
+          fresh.push({ ...entry, ...st });
+        }
       }
       done.add(m.messageId);
     }
@@ -167,7 +197,7 @@ export function makeCRM({ db, admin, zget, notify }) {
         if (st.dash !== e.dash || st.dashFile !== e.dashFile) await d.ref.update({ ...st, checkedAt: admin.firestore.FieldValue.serverTimestamp() });
       }
     }
-    await metaRef.set({ v: 5, done: [...done].slice(-500), at: Date.now() });
+    await metaRef.set({ v: 6, done: [...done].slice(-500), at: Date.now() });
     if (fresh.length) { const c = k => fresh.filter(f => f.kind === k).length; console.log(`crm: new entries ${fresh.length} (crm ${c("crm")}, handover ${c("ho")}, in dashboard ${fresh.filter(f => f.dash === "ok").length})${quiet ? " — rebuild, no push" : ""}`); }
     if (fresh.length && !quiet) {
       const lines = fresh.slice(0, 4).map(f => `${f.kind === "ho" ? "🔑" : "🔍"} ${f.building}${f.units ? ` (${f.units} وحدة)` : ""} — ${f.dash === "ok" ? "✅ متحدث" : "⚠️ مش متحدث في الداشبورد"}`);
@@ -177,5 +207,5 @@ export function makeCRM({ db, admin, zget, notify }) {
     }
   }
 
-  return { sync, parse, strip };
+  return { sync, parse, parseLines, segments, strip };
 }

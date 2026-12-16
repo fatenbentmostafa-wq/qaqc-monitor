@@ -393,7 +393,8 @@ function renderCRM(){
   $("#crmBadge").textContent=bad; $("#crmBadge").classList.toggle("hide",!bad);
   if(view!=="crm") return;
   const nC=crm.filter(x=>x.kind!=="ho").length, nH=crm.length-nC;
-  const uC=crm.filter(x=>x.kind!=="ho").reduce((a,x)=>a+(+x.units||0),0), uH=crm.filter(x=>x.kind==="ho").reduce((a,x)=>a+(+x.units||0),0);
+  const sumU=list=>{ let n=0; const g=new Set(); for(const x of list){ if(x.units) n+=+x.units; else if(x.groupUnits&&!g.has(x.msgId+x.group)){ g.add(x.msgId+x.group); n+=+x.groupUnits; } } return n; };
+  const uC=sumU(crm.filter(x=>x.kind!=="ho")), uH=sumU(crm.filter(x=>x.kind==="ho"));
   $("#crmStats").innerHTML=`<div class="stat"><b style="color:var(--acc2)">${nC}</b><span>🔍 مبنى للـ CRM${uC?`<br>${uC} وحدة`:""}</span></div><div class="stat"><b style="color:var(--acc)">${nH}</b><span>🔑 مبنى Handover${uH?`<br>${uH} وحدة`:""}</span></div><div class="stat add"><b>${crm.length-bad}</b><span>متحدث ✅</span></div><div class="stat del"><b style="color:#FBBF24">${bad}</b><span>مش متحدث ⚠️</span></div>`;
   $("#crmChips").innerHTML=`<button class="chip${crmMode==="mail"?" on":""}" data-cm="mail">📨 بترتيب الإيميلات</button><button class="chip${crmMode==="bld"?" on":""}" data-cm="bld">🏢 بالمباني</button><span style="width:1px;background:var(--line);margin:0 4px"></span>`+[["all","الكل"],["bad","⚠️ مش متحدث"],["crm","🔍 CRM"],["ho","🔑 Handover"],["ok","✅ متحدث"]].map(([k,l])=>`<button class="chip${crmFilt===k?" on":""}" data-cf="${k}">${l}</button>`).join("");
   const pass=x=>crmFilt==="all"||(crmFilt==="ok"&&crmOk(x))||(crmFilt==="bad"&&!crmOk(x))||(crmFilt==="ho"&&x.kind==="ho")||(crmFilt==="crm"&&x.kind!=="ho");
@@ -407,7 +408,7 @@ function renderCRM(){
       const full=new Date(m.at).toLocaleString("ar-EG",{weekday:"long",day:"numeric",month:"long",hour:"numeric",minute:"2-digit"});
       const rows=m.items.sort((a,b)=>(a.kind===b.kind?0:a.kind==="ho"?1:-1)||String(a.zone).localeCompare(b.zone)||a.building.localeCompare(b.building)).map(x=>{
         const ho=x.kind==="ho";
-        return `<div class="mrow" data-crm="${esc(x.id)}"><span class="k">${ho?"🔑":"🔍"}</span><b>${esc(x.building)}</b><span class="z">${x.zone?esc(x.zone):""}</span><span class="u">${x.units?esc(x.units)+" وحدة":""}</span><span class="s ${crmOk(x)?"ok":"bad"}">${crmOk(x)?"✅":"⚠️"}</span></div>`;}).join("");
+        return `<div class="mrow" data-crm="${esc(x.id)}"><span class="k">${ho?"🔑":"🔍"}</span><b>${esc(x.building)}</b><span class="z">${x.zone?esc(x.zone):""}</span><span class="u">${x.units?esc(x.units)+" وحدة":x.groupUnits?esc(x.groupUnits)+" وحدة مع "+esc(x.group.replace(x.building,"").replace(/^\s*&\s*|\s*&\s*$/g,"")):""}</span><span class="s ${crmOk(x)?"ok":"bad"}">${crmOk(x)?"✅":"⚠️"}</span></div>`;}).join("");
       const nH=m.items.filter(x=>x.kind==="ho").length, nC=m.items.length-nH;
       return `<div class="mail"><div class="mh"><span class="mn">#${m.n}</span><div style="flex:1"><b>${esc(m.from||"Luqman Mohamed")}</b><small>${full}</small></div><small class="mc">${nC?`🔍 ${nC}`:""} ${nH?`🔑 ${nH}`:""}</small></div>${rows}</div>`;
     }).join("");
@@ -452,7 +453,7 @@ $("#crmFeed").addEventListener("click",e=>{
   const row=(k,v)=>v?`<dt>${k}</dt><dd>${esc(v)}</dd>`:"";
   const ho=x.kind==="ho";
   let h=`<div class="dhead"><div class="ic" style="background:${ho?"#F5B8411A":"#3FA7F51A"}">${ho?"🔑":"🔍"}</div><div><div class="what" style="font-weight:700;color:${ho?"var(--acc)":"var(--acc2)"}">${ho?"جاهز للتسليم (Ready for Handover)":"اتبعت لفحص الـ CRM"}</div><div style="font-weight:800;font-size:17px">مبنى ${esc(x.building)}</div></div></div>
-  <dl class="det">${row("الزون",x.zone)}${row("عدد الوحدات",x.units?x.units+" وحدة":"")}${row("الإيميل وصل",full)}${row("من",x.from)}${row("الموضوع",x.subject)}${x.times>1?row("اتبعت كام مرة",x.times+" مرات — أول مرة "+new Date(x.firstAt).toLocaleDateString("ar-EG",{day:"numeric",month:"long"})):""}</dl>
+  <dl class="det">${row("الزون",x.zone)}${row("عدد الوحدات",x.units?x.units+" وحدة":x.groupUnits?x.groupUnits+" وحدة ("+x.group+" مع بعض)":"")}${row("الإيميل وصل",full)}${row("من",x.from)}${row("الموضوع",x.subject)}${x.times>1?row("اتبعت كام مرة",x.times+" مرات — أول مرة "+new Date(x.firstAt).toLocaleDateString("ar-EG",{day:"numeric",month:"long"})):""}</dl>
   <h3 style="margin:16px 0 4px;font-size:15px">📊 في آخر داشبورد على السيرفر</h3>
   <dl class="det">${row("الحالة",crmOk(x)?"✅ متحدث":"⚠️ "+(x.dashNote||"لسه مش متحدث"))}${row("المرحلة في الداشبورد",x.dashStage)}${row("تاريخ الـ CRM في الداشبورد",x.dashCrmDate)}${row("تاريخ Ready for Handover",x.dashHoDate)}${row("ملف الداشبورد",x.dashFile)}</dl>`;
   if(x.dashLink) h+=`<a class="btn pri" href="${esc(x.dashLink)}" target="_blank" rel="noopener">↗ افتح الداشبورد</a>`;
