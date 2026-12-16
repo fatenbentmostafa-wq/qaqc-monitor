@@ -592,7 +592,8 @@ function voiceCheck(){
     if(x.say&&sayBusy[x.id]){ delete sayBusy[x.id]; if(sayAuto[x.id]){ delete sayAuto[x.id]; if(!$("#chat").classList.contains("hide")) sayPlay(x); } }
     if(x.tts==="fail"&&sayBusy[x.id]){ delete sayBusy[x.id]; if(sayAuto[x.id]){ delete sayAuto[x.id]; sayLocal(x); } }
     // a new answer while the chat is open: speak it when «رد بالصوت» is on, or when the question was spoken (🎤)
-    if(x.status==="done"&&!seenDone[x.id]){ seenDone[x.id]=1; if(chatOpenedAt&&x.t>=chatOpenedAt-5000&&(voiceOn||/^🎤/.test(x.q||""))&&x.want===chatEngine) sayAsk(x); }
+    if(x.status==="done"&&!seenDone[x.id]){ seenDone[x.id]=1; if(chatOpenedAt&&x.t>=chatOpenedAt-5000&&(voiceOn||/^🎤/.test(x.q||""))&&x.want===chatEngine){
+      if(x.say) sayPlay(x); else if(!voiceOn) sayAsk(x); else { sayAuto[x.id]=1; sayBusy[x.id]=1; setTimeout(()=>{ if(sayBusy[x.id]){ delete sayBusy[x.id]; delete sayAuto[x.id]; renderChat(); } },60000); } } }
   }
 }
 function voiceBtn(){ const b=$("#chatVoice"); if(b){ b.textContent=voiceOn?"🔊":"🔇"; b.title=voiceOn?"الرد بالصوت شغال":"الرد بالصوت مقفول"; } }
@@ -687,7 +688,7 @@ $("#recCancel").addEventListener("click",()=>finishVoice(false));
 document.querySelectorAll("[data-ai]").forEach(b=>b.addEventListener("click",()=>openChat(b.dataset.ai)));
 $("#chatClose").addEventListener("click",()=>closeLayer("chat"));
 $("#chatSend").addEventListener("click",()=>sendAsk());
-$("#chatVoice").addEventListener("click",()=>{ voiceOn=!voiceOn; LS.set("qm-voice",voiceOn?"1":"0"); voiceBtn(); toast(voiceOn?"🔊 هرد عليك بالصوت":"🔇 الرد بالصوت اتقفل (الأسئلة بالمايك لسه بترد بصوت)"); if(!voiceOn) sayStop(); });
+$("#chatVoice").addEventListener("click",()=>{ voiceOn=!voiceOn; LS.set("qm-voice",voiceOn?"1":"0"); if(me&&db) db.collection("tokens").doc(me.uid).set({voice:voiceOn},{merge:true}).catch(()=>{}); voiceBtn(); toast(voiceOn?"🔊 هرد عليك بالصوت":"🔇 الرد بالصوت اتقفل (الأسئلة بالمايك لسه بترد بصوت)"); if(!voiceOn) sayStop(); });
 $("#chatBody").addEventListener("click",e=>{ const b=e.target.closest("[data-say]"); if(!b) return; const x=asksAll.find(a=>a.id===b.dataset.say); if(x) sayAsk(x); });
 $("#chatQ").addEventListener("keydown",e=>{ if(e.key==="Enter"&&!e.shiftKey){ e.preventDefault(); sendAsk(); } });
 $("#chatQ").addEventListener("input",e=>{ e.target.style.height="auto"; e.target.style.height=Math.min(e.target.scrollHeight,120)+"px"; });

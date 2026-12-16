@@ -91,7 +91,7 @@ async function listTree(tok) {
   const items = {};
   const queue = [ROOT];
   let calls = 1;
-  // 8 folders at a time (was one by one): a full listing went from ~12 s to ~2 s, so «🔄 حدّث دلوقتي» finishes within seconds
+  // 16 folders at a time (was one by one): a full listing went from ~12 s to ~2 s, so «🔄 حدّث دلوقتي» finishes within seconds
   const one = async fid => {
     for (let off = 0; ; off += 50) {
       const j = await zget(tok, `${API}/files/${fid}/files?page%5Blimit%5D=50&page%5Boffset%5D=${off}`); calls++;
@@ -114,7 +114,7 @@ async function listTree(tok) {
   await new Promise((resolve, reject) => {
     const pump = () => {
       if (!queue.length && !busy) return resolve();
-      while (queue.length && busy < 8) { busy++; one(queue.shift()).then(() => { busy--; pump(); }, reject); }
+      while (queue.length && busy < 16) { busy++; one(queue.shift()).then(() => { busy--; pump(); }, reject); }
     };
     pump();
   });
@@ -323,6 +323,16 @@ async function main() {
       if (a && a.exists && a.get("uid") === d.id) KB.speak(a).catch(e => console.log("tts error:", e.message));
     }
   }, e => console.log("tts listen failed:", e.message));
+  // 🔊 automatic: every new answer gets its voice right away (unless that person switched «رد بالصوت» off → tokens.voice=false)
+  const unsubAuto = db.collection("ask").where("status", "==", "done").onSnapshot(async q => {
+    for (const ch of q.docChanges()) {
+      const d = ch.doc; if (ch.type === "removed" || d.get("tts") || ttsDone["a" + d.id]) continue;
+      if ((d.get("doneAt")?.toMillis?.() || 0) < start - 60000) continue;
+      ttsDone["a" + d.id] = 1;
+      const pref = ((await db.collection("tokens").doc(String(d.get("uid"))).get().catch(() => null))?.data() || {}).voice;
+      if (pref !== false) KB.speak(d).catch(e => console.log("tts error:", e.message));
+    }
+  }, e => console.log("auto tts listen failed:", e.message));
   // «🔄 حدّث الاستهلاك» from the owner's menu
   let usageDone = start;
   const unsubUse = db.collection("tokens").where("usageReq", ">", admin.firestore.Timestamp.fromMillis(start)).onSnapshot(q => {
