@@ -24,7 +24,6 @@ jobs:
     env:
       APP_VERSION_CODE: ${{ github.run_number }}
       APP_VERSION_NAME: 1.0.${{ github.run_number }}
-      KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
 
@@ -42,13 +41,6 @@ jobs:
           echo "ANDROID_HOME=$ANDROID_HOME  ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
           ls "$ANDROID_HOME/platforms" || true
 
-      - name: Check signing secrets
-        env:
-          KS_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
-        run: |
-          if [ -z "$KS_B64" ] || [ -z "$KS_PASS" ]; then
-            echo "::error::Missing ANDROID_KEYSTORE_B64 or ANDROID_KEYSTORE_PASSWORD repository secret"; exit 1; fi
-
       - name: Install Capacitor
         run: npm install --no-audit --no-fund --legacy-peer-deps
 
@@ -65,10 +57,17 @@ jobs:
       - name: Sync plugins
         run: npx cap sync android
 
-      - name: Signing key
+      - name: Signing key (kept in Firestore private/keystore, made once)
         env:
-          KS_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
-        run: printf '%s' "$KS_B64" | tr -d '\r\n\t ' | base64 -d > android/app/release.jks
+          SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          umask 077
+          printf '%s' "$SA" > "$RUNNER_TEMP/sa.json"
+          python3 ../watcher/fixkey.py "$RUNNER_TEMP/sa.json"
+          mkdir -p "$RUNNER_TEMP/ks" && cp scripts/keystore.mjs "$RUNNER_TEMP/ks/" && cd "$RUNNER_TEMP/ks"
+          npm init -y >/dev/null && npm install --no-audit --no-fund firebase-admin@12 >/dev/null
+          GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json" KS_OUT="$GITHUB_WORKSPACE/android-app/android/app/release.jks" node keystore.mjs
+          rm -f "$RUNNER_TEMP/sa.json"
 
       - name: Build APK
         working-directory: android-app/android

@@ -46,7 +46,7 @@ if (!g.includes("signingConfigs")) {
         release {
             storeFile file("release.jks")
             storePassword System.getenv("KS_PASS")
-            keyAlias "masareef"
+            keyAlias "qaqc"
             keyPassword System.getenv("KS_PASS")
         }
     }
