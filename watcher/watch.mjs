@@ -347,8 +347,11 @@ async function main() {
   const unsubUse = db.collection("tokens").where("usageReq", ">", admin.firestore.Timestamp.fromMillis(start)).onSnapshot(q => {
     for (const d of q.docs) { const t = d.get("usageReq")?.toMillis?.() || 0; if (t > usageDone) { usageDone = t; KB.refreshUsage().catch(e => console.log("usage failed:", e.message)); } }
   }, e => console.log("usage listen failed:", e.message));
+  // usage of the owner's Claude subscription straight from Anthropic's servers (the limits they report), every 10 min
+  let usageAt = 0;
   while (Date.now() < end) {
     if (wantAsk && !answering) answerNow();
+    if (Date.now() - usageAt > 10 * 60000) { usageAt = Date.now(); KB.refreshUsage().catch(e => console.log("usage failed:", e.message)); }
     if (want || Date.now() - lastScan >= SCAN_EVERY * 60000) {
       want = false;
       if (Date.now() - tokAt > 45 * 60000) { tok = await zohoToken(); tokAt = Date.now(); }
