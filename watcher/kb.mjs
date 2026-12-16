@@ -220,6 +220,46 @@ export function makeKB({ db, admin, zget, API, pathOf }) {
     throw new Error("Gemini busy");
   }
 
+  // 🔊 Spoken answers: Gemini TTS (free tier) → PCM → ffmpeg → small mp3, stored on the ask doc as `say` (base64)
+  let ttsModels = null;
+  async function speak(doc) {
+    const d = doc.data(); const key = process.env.GEMINI_API_KEY;
+    const fail = why => doc.ref.update({ tts: "fail", ttsErr: String(why).slice(0, 120) }).catch(() => {});
+    if (!key) return fail("no Gemini key");
+    const text = String(d.a || "").replace(/^ℹ️[^\n]*\n+/, "").replace(/https?:\/\/\S+/g, "").replace(/[*_#>`|~]/g, "").replace(/\n{2,}/g, "\n").trim().slice(0, 1400);
+    if (!text) return fail("empty");
+    await doc.ref.update({ tts: "working" }).catch(() => {});
+    if (!ttsModels) {
+      try {
+        const j = await (await fetch("https://generativelanguage.googleapis.com/v1beta/models?pageSize=300", { headers: { "x-goog-api-key": key } })).json();
+        ttsModels = (j.models || []).map(m => m.name.replace(/^models\//, "")).filter(n => /tts/.test(n)).sort((a, b) => (/flash/.test(b) - /flash/.test(a)) || b.localeCompare(a));
+      } catch { ttsModels = []; }
+      if (!ttsModels.length) ttsModels = ["gemini-2.5-flash-preview-tts"];
+      console.log("tts models:", ttsModels.join(", "));
+    }
+    let pcm = null, err = "";
+    for (const model of ttsModels) {
+      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, { method: "POST",
+        headers: { "x-goog-api-key": key, "content-type": "application/json" },
+        body: JSON.stringify({ contents: [{ parts: [{ text: "اقرا الكلام ده بصوت طبيعي ودود بالعامية المصرية، وبسرعة عادية:\n" + text }] }],
+          generationConfig: { responseModalities: ["AUDIO"], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: "Charon" } } } } }) });
+      const j = await r.json().catch(() => ({}));
+      const part = (j.candidates?.[0]?.content?.parts || []).find(p => p.inlineData);
+      if (r.ok && part) { pcm = { b: Buffer.from(part.inlineData.data, "base64"), mime: part.inlineData.mimeType || "" }; break; }
+      err = r.status + " " + (j.error?.message || "").slice(0, 80);
+    }
+    if (!pcm) { console.log("tts failed:", err); return fail(err); }
+    const rate = +(/rate=(\d+)/.exec(pcm.mime) || [0, 24000])[1];
+    const mp3 = await new Promise(resolve => {
+      const p = spawn("ffmpeg", ["-hide_banner", "-loglevel", "error", "-f", "s16le", "-ar", String(rate), "-ac", "1", "-i", "pipe:0", "-c:a", "libmp3lame", "-b:a", "40k", "-f", "mp3", "pipe:1"]);
+      const out = []; p.stdout.on("data", c => out.push(c)); p.on("error", () => resolve(null)); p.on("close", c => resolve(c === 0 ? Buffer.concat(out) : null));
+      p.stdin.end(pcm.b);
+    });
+    if (!mp3 || mp3.length > 900000) return fail(mp3 ? "too long" : "ffmpeg");
+    await doc.ref.update({ tts: "done", say: mp3.toString("base64"), sayMime: "audio/mpeg" });
+    console.log(`tts ok: ${Math.round(mp3.length / 1024)} KB`);
+  }
+
   // Claude first (key the owner saved in the app: tokens/{owner uid}.ai.claudeKey, or env ANTHROPIC_API_KEY);
   // if Claude fails (no key, credits finished, plan stopped…) → free Gemini, so the assistant never stops.
   let claudeKeyCache = null, claudeKeyAt = 0;
@@ -541,5 +581,5 @@ You think carefully about what the user really asks, use your tools to get facts
     for (const d of q.docs) await answerOne(d, items, act);
   }
 
-  return { syncKB, answerPending, download, refreshUsage };
+  return { syncKB, answerPending, download, refreshUsage, speak };
 }

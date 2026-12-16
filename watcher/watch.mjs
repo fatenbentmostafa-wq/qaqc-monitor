@@ -85,13 +85,14 @@ async function findRoot(tok) {
 
 // whole tree under ROOT: { id: {n,f,p,m,c,s,cb,mb,l} }
 async function listTree(tok) {
+  const t0 = Date.now();
   const info = await zget(tok, `${API}/files/${ROOT}`);
   const rootName = info.data?.attributes?.name || "Root";
   const items = {};
   const queue = [ROOT];
   let calls = 1;
-  while (queue.length) {
-    const fid = queue.shift();
+  // 8 folders at a time (was one by one): a full listing went from ~12 s to ~2 s, so «🔄 حدّث دلوقتي» finishes within seconds
+  const one = async fid => {
     for (let off = 0; ; off += 50) {
       const j = await zget(tok, `${API}/files/${fid}/files?page%5Blimit%5D=50&page%5Boffset%5D=${off}`); calls++;
       const list = j.data || [];
@@ -108,8 +109,16 @@ async function listTree(tok) {
       }
       if (list.length < 50) break;
     }
-  }
-  console.log(`listed ${Object.keys(items).length} items in ${calls} calls`);
+  };
+  let busy = 0;
+  await new Promise((resolve, reject) => {
+    const pump = () => {
+      if (!queue.length && !busy) return resolve();
+      while (queue.length && busy < 8) { busy++; one(queue.shift()).then(() => { busy--; pump(); }, reject); }
+    };
+    pump();
+  });
+  console.log(`listed ${Object.keys(items).length} items in ${calls} calls, ${Date.now() - t0} ms`);
   return { rootName, items };
 }
 
@@ -229,7 +238,7 @@ async function backfillDeletes(tok) {
 
 let snapMem = null, rootMem = "";   // last snapshot kept in memory between scans of this run
 async function scanOnce(tok) {
-  trashMap = null;
+  trashMap = null; const t0 = Date.now();
   const { rootName, items } = await listTree(tok);
   const old = snapMem || await loadSnap();
   const now = Date.now(), ev = [];
@@ -260,13 +269,14 @@ async function scanOnce(tok) {
     await b.commit();
   }
   await saveSnap(items); snapMem = items; rootMem = rootName;
+  // the folder check is done → tell the app now (the slower extras below run after: push, who-deleted backfill, assistant files, CRM mails)
+  await setStatus(true);
+  console.log(`events written: ${ev.length}, ${Date.now() - t0} ms`);
   try { await notify(ev); } catch (e) { console.log("push failed:", e.message); }
   try { await backfillDeletes(tok); } catch (e) { console.log("backfill failed:", e.message); }
   try { await KB.syncKB(tok, items, rootName); } catch (e) { console.log("kb sync failed:", e.message); }
   try { await CRM.sync(tok, items, KB.download); } catch (e) { console.log("crm sync failed:", e.message); }
   await db.collection("config").doc("app").set({ folderName: rootName }, { merge: true });
-  await setStatus(true);
-  console.log(`events written: ${ev.length}`);
 }
 
 // One run stays alive ~LOOP_MIN minutes: scans every SCAN_EVERY minutes, and right away when someone
@@ -302,6 +312,17 @@ async function main() {
       }
     }
   }, e => console.log("listen failed:", e.message));
+  // 🔊 the app asks for a spoken answer: tokens/{uid}.ttsReq = {id: askId, at} (own-doc write, no rules change)
+  const ttsDone = {};
+  const unsubTts = db.collection("tokens").where("ttsAt", ">", admin.firestore.Timestamp.fromMillis(start)).onSnapshot(async q => {
+    for (const d of q.docs) {
+      const id = d.get("ttsId"), t = d.get("ttsAt")?.toMillis?.() || 0;
+      if (!id || ttsDone[d.id + id] || t <= (ttsDone[d.id] || 0)) continue;
+      ttsDone[d.id + id] = 1; ttsDone[d.id] = t;
+      const a = await db.collection("ask").doc(String(id)).get().catch(() => null);
+      if (a && a.exists && a.get("uid") === d.id) KB.speak(a).catch(e => console.log("tts error:", e.message));
+    }
+  }, e => console.log("tts listen failed:", e.message));
   // «🔄 حدّث الاستهلاك» from the owner's menu
   let usageDone = start;
   const unsubUse = db.collection("tokens").where("usageReq", ">", admin.firestore.Timestamp.fromMillis(start)).onSnapshot(q => {
@@ -316,7 +337,7 @@ async function main() {
       catch (e) { console.log("scan failed:", e.message); await setStatus(false, String(e.message).slice(0, 200)).catch(() => {}); }
       lastScan = Date.now();
     }
-    await new Promise(r => setTimeout(r, 3000));
+    await new Promise(r => setTimeout(r, 1000));
   }
   unsub(); unsubAsk();
 }

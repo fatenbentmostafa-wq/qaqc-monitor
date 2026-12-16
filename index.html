@@ -156,6 +156,7 @@ html.locked,html.locked body{overflow:hidden;height:100%;overscroll-behavior:non
 .ubt{height:9px;border-radius:9px;background:rgba(255,255,255,.08);overflow:hidden}.ubt i{display:block;height:100%;border-radius:9px}
 .ubr{font-size:11.5px;color:var(--mute);margin-top:4px}
 #chatSend{transform:scaleX(-1)}
+.msg .say{display:block;margin:0 0 8px auto;background:rgba(232,135,95,.14);border:1px solid rgba(232,135,95,.35);color:#E8875F;border-radius:999px;padding:5px 12px;font:inherit;font-size:12.5px;cursor:pointer}
 </style>
 </head>
 <body>
@@ -211,7 +212,7 @@ html.locked,html.locked body{overflow:hidden;height:100%;overscroll-behavior:non
 </div>
 
 <div class="chat hide" id="chat">
-  <div class="chat-top"><button class="icon-btn" id="chatClose">✕</button><div><b id="chatTitle">مساعد QA-QC</b><small id="chatSub">بيرد من ملفات الفولدر</small></div><button class="icon-btn" id="chatClear" title="امسح المحادثة">🧹</button></div>
+  <div class="chat-top"><button class="icon-btn" id="chatClose">✕</button><div><b id="chatTitle">مساعد QA-QC</b><small id="chatSub">بيرد من ملفات الفولدر</small></div><button class="icon-btn" id="chatVoice" title="رد بالصوت">🔇</button><button class="icon-btn" id="chatClear" title="امسح المحادثة">🧹</button></div>
   <div class="chat-body" id="chatBody"></div>
   <div class="rec hide" id="recBar"><span class="rdot"></span><span id="recTxt">بسمعك… اتكلم</span><button id="recStop">✓ ابعت</button><button id="recCancel">✕</button></div>
   <div class="chat-in"><button id="chatSend">➤</button><textarea id="chatQ" rows="1" placeholder="اسأل عن أي حاجة في الملفات…"></textarea><button id="chatMic" title="اسأل بصوتك">🎤</button></div>
@@ -476,7 +477,7 @@ function lockBg(){ const on=!$("#menu").classList.contains("hide")||!$("#chat").
 function showSheet(){ const open=!$("#menu").classList.contains("hide"); $("#menu").classList.remove("hide"); $("#menuSheet").scrollTop=0; if(!open) pushLayer("sheet"); lockBg(); }
 function hideTop(){
   if(!$("#menu").classList.contains("hide")){ $("#menu").classList.add("hide"); lockBg(); return true; }
-  if(!$("#chat").classList.contains("hide")){ $("#chat").classList.add("hide"); lockBg(); return true; }
+  if(!$("#chat").classList.contains("hide")){ $("#chat").classList.add("hide"); sayStop(); chatOpenedAt=0; lockBg(); return true; }
   if(view==="crm"){ setView("feed",true); return true; }
   return false;
 }
@@ -563,6 +564,38 @@ $("#crmFeed").addEventListener("click",e=>{
 
 /* ---------- assistant chat ---------- */
 let asks=[], asksAll=[], askUnsub=null, chatEngine="gemini";
+/* 🔊 spoken answers: the watcher makes an mp3 with Gemini's voice (asked via tokens/{uid}.ttsId/ttsAt) */
+let sayAudio=null, sayNow=null; const sayBusy={}, sayAuto={}, seenDone={}; let voiceOn=LS.get("qm-voice")!=="0", chatOpenedAt=0;
+function sayStop(){ try{ sayAudio&&sayAudio.pause(); }catch(_){} try{ window.speechSynthesis&&speechSynthesis.cancel(); }catch(_){} sayAudio=null; sayNow=null; }
+function sayPlay(x){
+  sayStop(); sayNow=x.id;
+  sayAudio=new Audio("data:"+(x.sayMime||"audio/mpeg")+";base64,"+x.say);
+  sayAudio.onended=()=>{ sayNow=null; renderChat(); };
+  sayAudio.play().catch(()=>{ sayNow=null; toast("دوس 🔊 عشان تسمع الرد"); renderChat(); });
+  renderChat();
+}
+function sayLocal(x){   // fallback when the server voice fails: the device's own Arabic voice (if it has one)
+  if(!window.speechSynthesis||!window.SpeechSynthesisUtterance) return toast("الصوت مش متاح دلوقتي — جرّب تاني كمان شوية");
+  const u=new SpeechSynthesisUtterance(String(x.a||"").replace(/[*#_>`]/g,"").slice(0,1400)); u.lang="ar-EG"; speechSynthesis.cancel(); speechSynthesis.speak(u);
+}
+async function sayAsk(x){
+  if(sayNow===x.id){ sayStop(); renderChat(); return; }
+  if(x.say) return sayPlay(x);
+  if(sayBusy[x.id]) return;
+  sayBusy[x.id]=1; sayAuto[x.id]=1; renderChat();
+  try{ await db.collection("tokens").doc(me.uid).set({ttsId:x.id,ttsAt:fb.firestore.FieldValue.serverTimestamp()},{merge:true}); }catch(_){ delete sayBusy[x.id]; renderChat(); return toast("الطلب ماوصلش"); }
+  setTimeout(()=>{ if(sayBusy[x.id]){ delete sayBusy[x.id]; delete sayAuto[x.id]; renderChat(); toast("الصوت اتأخر — جرّب تاني"); } },60000);
+}
+function voiceCheck(){
+  for(const x of asksAll){
+    if(!x.id) continue;
+    if(x.say&&sayBusy[x.id]){ delete sayBusy[x.id]; if(sayAuto[x.id]){ delete sayAuto[x.id]; if(!$("#chat").classList.contains("hide")) sayPlay(x); } }
+    if(x.tts==="fail"&&sayBusy[x.id]){ delete sayBusy[x.id]; if(sayAuto[x.id]){ delete sayAuto[x.id]; sayLocal(x); } }
+    // a new answer while the chat is open: speak it when «رد بالصوت» is on, or when the question was spoken (🎤)
+    if(x.status==="done"&&!seenDone[x.id]){ seenDone[x.id]=1; if(chatOpenedAt&&x.t>=chatOpenedAt-5000&&(voiceOn||/^🎤/.test(x.q||""))&&x.want===chatEngine) sayAsk(x); }
+  }
+}
+function voiceBtn(){ const b=$("#chatVoice"); if(b){ b.textContent=voiceOn?"🔊":"🔇"; b.title=voiceOn?"الرد بالصوت شغال":"الرد بالصوت مقفول"; } }
 const SUGG=["آخر مبنى اتبعت للـ CRM إيه؟","إيه اللي اترفع على الفولدر النهارده؟","كام مبنى خلص مرحلة العزل؟","احفظ إن تارجت زون 3A-1 هو 25/12","إيه الحاجات اللي انت فاكرها؟"];
 function renderChat(){
   const b=$("#chatBody");
@@ -572,7 +605,8 @@ function renderChat(){
     if(x.status==="done"||x.status==="error"){
       const src=(x.src||[]).length?`<div class="src">📎 ${(x.src||[]).map(f=>f.l?`<a href="${esc(f.l)}" target="_blank" rel="noopener">${esc(f.n)}</a>`:`<span>${esc(f.n)}</span>`).join(" · ")}</div>`:"";
       const eg=/^claude-sub/.test(x.engine||"")?`<div style="margin-top:6px;font-size:11px;color:var(--mute)">✳ Claude (اشتراكك)${x.engine==="claude-sub+gemini"?" · استعان بـ ✦ Gemini":""}</div>`:x.engine==="claude"?'<div style="margin-top:6px;font-size:11px;color:var(--mute)">✳ Claude</div>':x.engine==="claude+gemini"?'<div style="margin-top:6px;font-size:11px;color:var(--mute)">✳ Claude · استعان بـ ✦ Gemini</div>':x.engine==="gemini"?'<div style="margin-top:6px;font-size:11px;color:var(--mute)">✦ Gemini</div>':"";
-      h+=`<div class="msg a${x.status==="error"?" err":""}">${esc(x.a||"").replace(/\*\*(.+?)\*\*/g,"<b>$1</b>").replace(/^#{1,4} /gm,"")}${src}${eg}</div>`;
+      const sp=x.status==="done"&&x.id?`<button class="say" data-say="${esc(x.id)}">${sayBusy[x.id]||x.tts==="working"?"⏳ بيجهّز الصوت…":sayNow===x.id?"⏹️ وقّف":"🔊 اسمع الرد"}</button>`:"";
+      h+=`<div class="msg a${x.status==="error"?" err":""}">${sp}${esc(x.a||"").replace(/\*\*(.+?)\*\*/g,"<b>$1</b>").replace(/^#{1,4} /gm,"")}${src}${eg}</div>`;
     } else h+=`<div class="msg a"><span class="typing"><i></i><i></i><i></i></span> <span style="color:var(--mute);font-size:12.5px">${x.status==="working"?"بدوّر في الملفات…":(status.liveUntil>Date.now()?"وصل سؤالك…":"المساعد بيصحى، ممكن ياخد كام دقيقة…")}</span></div>`;
     return h;
   }).join("");
@@ -582,7 +616,7 @@ function listenAsks(){
   if(askUnsub||!db||!me) return;
   askUnsub=db.collection("ask").where("uid","==",me.uid).onSnapshot(q=>{
     asksAll=q.docs.map(d=>({id:d.id,...d.data()})).map(x=>({...x,t:x.at&&x.at.toMillis?x.at.toMillis():Date.now()})).sort((a,b)=>a.t-b.t);
-    pickAsks(); renderChat();
+    pickAsks(); voiceCheck(); renderChat();
   },()=>{});
 }
 function pickAsks(){ asks=asksAll.filter(x=>(x.want||"gemini")===chatEngine).slice(-40); }
@@ -592,7 +626,7 @@ function openChat(engine){
   chatEngine=engine==="claude"?"claude":"gemini"; pickAsks();
   const c=$("#chat"); c.classList.remove("claude","gemini"); c.classList.add(chatEngine);
   $("#chatTitle").textContent=chatEngine==="claude"?"✳ Claude":"✦ Gemini";
-  c.classList.remove("hide"); pushLayer("chat"); lockBg(); listenAsks(); renderChat();
+  c.classList.remove("hide"); pushLayer("chat"); lockBg(); chatOpenedAt=Date.now(); for(const x of asksAll) if(x.status==="done") seenDone[x.id]=1; voiceBtn(); listenAsks(); renderChat();
   const kb=status.kbTotal?` · فاهم ${status.kbTotal-(status.kbLeft||0)} من ${status.kbTotal} ملف`:"";
   const mem=status.memCount?` · فاكر ${status.memCount} حاجة`:"";
   $("#chatSub").textContent=(chatEngine==="claude"?"بيفكّر ويستعين بـ Gemini لما يحتاج":"Gemini المجاني")+mem+kb;
@@ -653,6 +687,8 @@ $("#recCancel").addEventListener("click",()=>finishVoice(false));
 document.querySelectorAll("[data-ai]").forEach(b=>b.addEventListener("click",()=>openChat(b.dataset.ai)));
 $("#chatClose").addEventListener("click",()=>closeLayer("chat"));
 $("#chatSend").addEventListener("click",()=>sendAsk());
+$("#chatVoice").addEventListener("click",()=>{ voiceOn=!voiceOn; LS.set("qm-voice",voiceOn?"1":"0"); voiceBtn(); toast(voiceOn?"🔊 هرد عليك بالصوت":"🔇 الرد بالصوت اتقفل (الأسئلة بالمايك لسه بترد بصوت)"); if(!voiceOn) sayStop(); });
+$("#chatBody").addEventListener("click",e=>{ const b=e.target.closest("[data-say]"); if(!b) return; const x=asksAll.find(a=>a.id===b.dataset.say); if(x) sayAsk(x); });
 $("#chatQ").addEventListener("keydown",e=>{ if(e.key==="Enter"&&!e.shiftKey){ e.preventDefault(); sendAsk(); } });
 $("#chatQ").addEventListener("input",e=>{ e.target.style.height="auto"; e.target.style.height=Math.min(e.target.scrollHeight,120)+"px"; });
 $("#chatBody").addEventListener("click",e=>{ const b=e.target.closest("[data-s]"); if(b) sendAsk(b.dataset.s); });

@@ -7,7 +7,7 @@ on:
     inputs:
       loop_min:
         description: minutes to stay alive
-        default: "20"
+        default: "115"
   schedule:
     - cron: "*/5 * * * *"
   push:
@@ -20,11 +20,18 @@ concurrency:
   group: watcher
   cancel-in-progress: false
 
+permissions:
+  contents: read
+  actions: write   # to queue the next run right away (always-on watcher, so «🔄 حدّث دلوقتي» answers within seconds)
+
 jobs:
   watch:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 125
     steps:
+      - name: Queue the next run (it starts the moment this one ends — no gap waiting for the cron)
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: gh workflow run watcher.yml --repo "${{ github.repository }}" --ref main || true
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
@@ -41,7 +48,7 @@ jobs:
           ZOHO_CLIENT_ID: ${{ secrets.ZOHO_CLIENT_ID }}
           ZOHO_CLIENT_SECRET: ${{ secrets.ZOHO_CLIENT_SECRET }}
           ZOHO_GRANT_CODE: ${{ secrets.ZOHO_GRANT_CODE }}
-          LOOP_MIN: ${{ inputs.loop_min || '20' }}
+          LOOP_MIN: ${{ inputs.loop_min || '115' }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           WHATSAPP_PHONE: ${{ secrets.WHATSAPP_PHONE }}
