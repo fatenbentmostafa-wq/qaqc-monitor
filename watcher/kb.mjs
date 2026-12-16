@@ -297,7 +297,7 @@ Rules:
           .sort((a, b) => a.at.toMillis() - b.at.toMillis()).slice(-4);
         const { a, used, kb } = await leadAnswer(d, prev, activity);
         const named = used.filter(id => kb[id] && kb[id].n && a.includes(kb[id].n.replace(/\.[a-z0-9]+$/i, "")));
-        const src = (named.length ? named : used.slice(0, 3)).slice(0, 5).map(id => ({ n: kb[id].n, l: kb[id].l || "" }));
+        const src = named.slice(0, 5).map(id => ({ n: kb[id].n, l: kb[id].l || "" }));
         await doc.ref.update({ status: "done", a, src, ms: Date.now() - t0, engine: lastEngine, doneAt: admin.firestore.FieldValue.serverTimestamp() });
         console.log(`claude lead answered in ${Date.now() - t0} ms`);
         return;
@@ -335,7 +335,7 @@ ${d.q}`;
       if (d.claudeDown) a = "ℹ️ Claude مش متاح دلوقتي، فـ Gemini هو اللي ردّ:\n\n" + a;
       // show the files the answer actually names; else the best-matching few
       const named = Object.keys(kb).filter(id => kb[id].n && a.includes(kb[id].n.replace(/\.[a-z0-9]+$/i, "")));
-      const src = (named.length ? named : files.slice(0, 3)).slice(0, 5).map(id => ({ n: kb[id].n, l: kb[id].l || "" }));
+      const src = named.slice(0, 5).map(id => ({ n: kb[id].n, l: kb[id].l || "" }));
       await doc.ref.update({ status: "done", a, src, ms: Date.now() - t0, engine: lastEngine, doneAt: admin.firestore.FieldValue.serverTimestamp() });
       console.log(`answered in ${Date.now() - t0} ms using ${files.length} files`);
     } catch (e) {
