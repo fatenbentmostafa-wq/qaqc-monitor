@@ -63,6 +63,14 @@ select.inp{appearance:none;background-image:linear-gradient(45deg,transparent 50
 .ev .meta{margin-top:6px;display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px;color:var(--mute)}
 .ev .meta b{color:var(--text);font-weight:600}
 .ev .open{flex:none;align-self:center;width:34px;height:34px;border-radius:10px;border:1px solid var(--line);background:var(--card2);display:grid;place-items:center;text-decoration:none;color:var(--acc2);font-size:15px}
+.ev{cursor:pointer}
+.det{display:grid;grid-template-columns:auto 1fr;gap:10px 14px;margin:14px 0 6px;font-size:14px}
+.det dt{color:var(--mute);font-size:13px;white-space:nowrap}
+.det dd{margin:0;word-break:break-word}
+.det dd.ltr{direction:ltr;text-align:right}
+.dhead{display:flex;gap:12px;align-items:center}
+.dhead .ic{width:48px;height:48px;border-radius:14px;display:grid;place-items:center;font-size:22px}
+a.btn{text-align:center;text-decoration:none;box-sizing:border-box}
 .empty{text-align:center;color:var(--mute);padding:50px 20px}
 .empty .big{font-size:40px;margin-bottom:8px}
 .more{display:block;margin:12px auto;padding:9px 18px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--mute)}
@@ -214,7 +222,7 @@ function renderFeed(){
   for(const e of list.slice(0,limitN)){
     const dl=dayLabel(e.at); if(dl!==last){ html+=`<div class="day">${dl}</div>`; last=dl; }
     const T=TYPES[e.type]||TYPES.edit, isF=e.kind==="folder";
-    html+=`<div class="ev t-${e.type}${e.at>seen?" new":""}">
+    html+=`<div class="ev t-${e.type}${e.at>seen?" new":""}" data-id="${esc(e.id)}">
       <div class="ic">${e.type==="add"&&isF?T.fic:T.ic}</div>
       <div class="bd">
         <div class="what">${isF?"فولدر ":""}${T.lbl}</div>
@@ -248,7 +256,33 @@ function renderAll(){ renderStats(); renderChips(); renderFeed(); renderStatus()
 $("#typeChips").addEventListener("click",e=>{const b=e.target.closest("[data-t]"); if(!b) return; filt.type=b.dataset.t; limitN=200; renderChips(); renderFeed();});
 $("#sub").addEventListener("change",e=>{filt.sub=e.target.value; limitN=200; renderFeed();});
 $("#q").addEventListener("input",e=>{filt.q=e.target.value; renderFeed();});
-$("#feed").addEventListener("click",e=>{ if(e.target.id==="more"){ limitN+=200; renderFeed(); } });
+$("#feed").addEventListener("click",e=>{
+  if(e.target.id==="more"){ limitN+=200; renderFeed(); return; }
+  if(e.target.closest("a.open")) return;
+  const card=e.target.closest(".ev[data-id]"); if(card) openEvent(card.dataset.id);
+});
+function openEvent(id){
+  const e=events.find(x=>x.id===id); if(!e) return;
+  const T=TYPES[e.type]||TYPES.edit, isF=e.kind==="folder";
+  const ext=!isF&&/\.([a-z0-9]{1,6})$/i.test(e.name)?e.name.split(".").pop().toUpperCase():"";
+  const full=new Date(e.at).toLocaleString("ar-EG",{weekday:"long",day:"numeric",month:"long",year:"numeric",hour:"numeric",minute:"2-digit"});
+  const row=(k,v,ltr)=>v?`<dt>${k}</dt><dd${ltr?' class="ltr"':''}>${esc(v)}</dd>`:"";
+  let h=`<div class="dhead t-${e.type}"><div class="ic">${e.type==="add"&&isF?T.fic:T.ic}</div><div><div class="what" style="font-weight:700">${isF?"فولدر ":"ملف "}${T.lbl}</div><div class="nm" style="font-weight:800;font-size:16px;direction:ltr;text-align:right">${esc(e.name)}</div></div></div>`;
+  h+=`<dl class="det">`+
+    row(e.type==="del"?"اتمسح من":e.type==="move"?"مكانه دلوقتي":"المكان",e.path,1)+
+    (e.type==="move"?row("كان فين",e.from,1):"")+
+    row(e.type==="del"?"مين مسحه":e.type==="add"?"مين ضافه":e.type==="edit"?"مين عدّله":"مين نقله",e.by||"مش معروف")+
+    row("إمتى",full)+
+    row("قبل قد إيه",ago(e.at))+
+    row("الحجم",size(e.size))+
+    row("نوع الملف",ext)+
+    row("الفولدر الرئيسي",e.sub)+
+  `</dl>`;
+  if(e.link&&e.type!=="del") h+=`<a class="btn pri" href="${esc(e.link)}" target="_blank" rel="noopener">↗ افتح في WorkDrive</a>`;
+  else if(e.type==="del") h+=`<p class="sub" style="margin-top:10px">الملف ده اتمسح — لو محتاجه، الأدمن يقدر يرجّعه من سلة المهملات (Trash) في WorkDrive.</p>`;
+  h+=`<button class="btn" id="closeM">قفل</button>`;
+  $("#menuSheet").innerHTML=h; $("#menu").classList.remove("hide");
+}
 $("#readAll").addEventListener("click",()=>{ seen=Date.now(); LS.set("qm-seen",seen); renderFeed(); toast("اتعلّم الكل مقروء ✓"); });
 setInterval(renderStatus,60000);
 $("#refresh").addEventListener("click",async()=>{
@@ -365,7 +399,7 @@ function demo(){
   me={uid:"demo",email:"kareem@example.com"};
   cfg={owner:"demo",ownerEmail:"kareem@example.com",emails:["kareem@example.com","eng.ahmed@example.com"],folderName:"Cali Coast · QA-QC"};
   status={lastRun:Date.now()-3*6e4,ok:true};
-  events=window.QM_DEMO; seen=Date.now()-50*6e4; renderAll();
+  events=window.QM_DEMO.map((e,i)=>({...e,id:e.id||"d"+i})); seen=Date.now()-50*6e4; renderAll();
 }
 if("serviceWorker" in navigator&&!window.QM_DEMO) navigator.serviceWorker.register("sw.js").catch(()=>{});
 boot();

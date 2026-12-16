@@ -163,6 +163,27 @@ async function notify(ev) {
   for (const i of bad) await toks[i].ref.delete().catch(() => {});
 }
 
+// who deleted it: a trashed item still answers GET /files/{id} (status 51) with who changed its status
+const BY_KEYS = ["status_change_by", "trashed_by", "deleted_by", "modified_by"];
+async function whoDeleted(tok, id) {
+  try {
+    const j = await zget(tok, `${API}/files/${id}`);
+    const a = j.data?.attributes || {};
+    if (!whoDeleted.logged) { whoDeleted.logged = 1; console.log("trashed item fields:", Object.keys(a).filter(k => /by|status|time_in/.test(k)).join(",")); }
+    for (const k of BY_KEYS) if (a[k]) return { by: String(a[k]), at: +a.status_change_time_in_millisecond || 0 };
+  } catch (e) { console.log("who-deleted lookup failed:", e.message); }
+  return { by: "", at: 0 };
+}
+// fill in «who deleted» for recent delete events that don't have it yet
+async function backfillDeletes(tok) {
+  const q = await db.collection("events").where("type", "==", "del").where("by", "==", "").limit(15).get();
+  for (const d of q.docs) {
+    const fid = d.get("fid"); if (!fid) continue;
+    const w = await whoDeleted(tok, fid);
+    await d.ref.update({ by: w.by || "مش معروف", ...(w.at ? { at: admin.firestore.Timestamp.fromMillis(w.at) } : {}) });
+  }
+}
+
 let snapMem = null;   // last snapshot kept in memory between scans of this run
 async function scanOnce(tok) {
   const { rootName, items } = await listTree(tok);
@@ -180,6 +201,9 @@ async function scanOnce(tok) {
     for (const [id, o] of Object.entries(old)) if (!items[id] && !(old[o.p] && !items[o.p])) // skip children of a deleted folder
       ev.push({ type: "del", kind: o.f ? "folder" : "file", name: o.n, path: pathOf(old, o.p, rootName), sub: subOf(old, id, rootName), by: "", at: now, size: o.f ? null : o.s, fid: id });
   } else console.log("first run: snapshot saved, no events");
+  for (const e of ev.filter(e => e.type === "del").slice(0, 25)) {
+    const w = await whoDeleted(tok, e.fid); e.by = w.by || "مش معروف"; if (w.at) e.at = w.at;
+  }
   for (let i = 0; i < ev.length; i += 400) {
     const b = db.batch();
     for (const e of ev.slice(i, i + 400)) b.set(db.collection("events").doc(), { ...e, at: admin.firestore.Timestamp.fromMillis(Math.min(e.at, now)) });
@@ -187,6 +211,7 @@ async function scanOnce(tok) {
   }
   await saveSnap(items); snapMem = items;
   try { await notify(ev); } catch (e) { console.log("push failed:", e.message); }
+  try { await backfillDeletes(tok); } catch (e) { console.log("backfill failed:", e.message); }
   await db.collection("config").doc("app").set({ folderName: rootName }, { merge: true });
   await setStatus(true);
   console.log(`events written: ${ev.length}`);
