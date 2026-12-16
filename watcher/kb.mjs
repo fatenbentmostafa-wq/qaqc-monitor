@@ -148,7 +148,8 @@ export function makeKB({ db, admin, zget, API, pathOf }) {
     const ver = n => parseFloat((/gemini-([\d.]+)/.exec(n) || [0, 0])[1]) || 0;
     const rank = n => (/flash/.test(n) && !/lite/.test(n) ? 0 : /hydrogen|neon/.test(n) ? 1 : /lite/.test(n) ? 2 : /pro/.test(n) ? 4 : 3);
     names.sort((a, b) => rank(a) - rank(b) || ver(b) - ver(a) || a.length - b.length);
-    geminiModels = [...new Set([fixed, ...names, "gemini-flash-latest", "gemini-flash-lite-latest", "gemini-2.5-flash-lite"].filter(Boolean))].slice(0, 14);
+    const good = (await db.collection("private").doc("gemini").get().catch(() => null))?.get?.("good") || "";   // last model that answered
+    geminiModels = [...new Set([fixed, good, ...names, "gemini-flash-latest", "gemini-flash-lite-latest", "gemini-2.5-flash-lite"].filter(Boolean))].slice(0, 14);
     console.log("gemini models to try:", geminiModels.join(", "));
     return geminiModels;
   }
@@ -156,7 +157,11 @@ export function makeKB({ db, admin, zget, API, pathOf }) {
   async function askGemini(key, system, messages) {
     let lastErr;
     for (const model of await geminiList(key)) {
-      try { const t = await askGeminiModel(key, model, system, messages); if (model !== geminiModels[0]) geminiModels = [model, ...geminiModels.filter(m => m !== model)]; return t; }
+      try {
+        const t = await askGeminiModel(key, model, system, messages);
+        if (model !== geminiModels[0]) { geminiModels = [model, ...geminiModels.filter(m => m !== model)]; db.collection("private").doc("gemini").set({ good: model, at: Date.now() }).catch(() => {}); }
+        return t;
+      }
       catch (e) { lastErr = e; console.log("gemini model failed:", model, e.message.slice(0, 110)); }   // any failure → next model (each has its own free quota)
     }
     if (lastErr && /429/.test(lastErr.message)) throw new Error("Gemini busy (free limit) — " + lastErr.message.slice(0, 120));
