@@ -379,6 +379,20 @@ function openMenu(){
     h+=list.map(x=>`<div class="user"><span class="em">${esc(x)}</span>${x.toLowerCase()===(cfg.ownerEmail||"").toLowerCase()?'<span class="tag">الأدمن</span>':`<button data-rm="${esc(x)}">شيل</button>`}</div>`).join("");
     h+=`<div class="row2" style="margin-top:12px"><input class="inp" id="newEm" placeholder="إيميل الشخص" dir="ltr" type="email"></div><button class="btn pri" id="addEm">➕ ضيف</button>`;
   }
+  const ai=myTok.ai||{};
+  if(isOwner()){
+    const eng=status.aiEngine==="claude"?"✅ شغال على Claude دلوقتي":status.aiEngine==="gemini"&&ai.claudeKey?"⚠️ Claude مش شغال — المساعد شغال على Gemini المجاني"+(status.aiClaudeError?` (${esc(String(status.aiClaudeError).slice(0,60))})`:""):"المساعد شغال على Gemini المجاني";
+    h+=`<h3 style="margin-top:18px">🤖 مخ المساعد: Claude</h3><p class="sub">لو حطيت مفتاح Claude، المساعد هيستخدمه الأول (أسرع وأدق). ولو Claude وقف لأي سبب، بيكمّل لوحده على Gemini المجاني.</p>
+    <details style="margin-bottom:8px"><summary style="color:var(--acc2);font-size:13px">إزاي أجيب مفتاح Claude؟</summary>
+    <ol style="font-size:13px;color:var(--mute);line-height:1.9;padding-right:18px;margin:8px 0">
+      <li>افتح <a href="https://console.anthropic.com" target="_blank" rel="noopener" style="color:var(--acc2)">Claude Console</a> وادخل بنفس إيميل حساب Claude بتاعك.</li>
+      <li>لو اشتراكك Max أو Ultra أو Team: اربط الـ Console بالاشتراك عشان تاخد رصيد الـ API الشهري المجاني معاه.</li>
+      <li>ادخل <b style="color:var(--text)">API Keys</b> ← <b style="color:var(--text)">Create Key</b> وانسخه وحطه هنا.</li></ol></details>
+    <input class="inp" id="aiKey" dir="ltr" type="password" autocomplete="off" placeholder="${ai.claudeKey?"••••••• (محفوظ) — اكتب مفتاح جديد لو عايز تغيّره":"sk-ant-…"}" style="width:100%">
+    <button class="btn pri" id="aiSave">💾 احفظ مفتاح Claude</button>
+    ${ai.claudeKey?`<button class="btn" id="aiOff">${ai.on===false?"▶️ رجّع Claude":"⏸️ استخدم Gemini بس"}</button>`:""}
+    <p class="sub" style="margin-top:8px">${eng}</p>`;
+  }
   const wa=myTok.wa||{};
   h+=`<h3 style="margin-top:18px">📲 إشعارات واتساب</h3><p class="sub">رسالة على الواتساب بتاعك أول ما م. لقمان يبعت إيميل بمباني (CRM / Handover).</p>
     <details style="margin-bottom:8px"><summary style="color:var(--acc2);font-size:13px">إزاي أجيب المفتاح؟ (مرة واحدة بس)</summary>
@@ -411,6 +425,17 @@ $("#menu").addEventListener("click",async e=>{
     if(!key) return toast("اكتب الـ APIKEY");
     await db.collection("tokens").doc(me.uid).set({email:(me.email||"").toLowerCase(),wa:{phone,key,on:true},waTest:fb.firestore.FieldValue.serverTimestamp(),refreshAt:fb.firestore.FieldValue.serverTimestamp(),waTestResult:fb.firestore.FieldValue.delete()},{merge:true});
     $("#waMsg").textContent="⏳ بنبعت رسالة تجربة على الواتساب… (أقل من دقيقة)"; return;
+  }
+  if(e.target.id==="aiSave"){
+    const k=$("#aiKey").value.trim();
+    if(!/^sk-ant-[\w-]{20,}$/.test(k)) return toast("المفتاح لازم يبدأ بـ sk-ant-");
+    await db.collection("tokens").doc(me.uid).set({email:(me.email||"").toLowerCase(),ai:{claudeKey:k,on:true}},{merge:true});
+    $("#aiKey").value=""; toast("اتحفظ ✓ — أول سؤال جاي هيتجاوب بـ Claude"); closeLayer("sheet"); return;
+  }
+  if(e.target.id==="aiOff"){
+    const on=(myTok.ai||{}).on===false;
+    await db.collection("tokens").doc(me.uid).set({ai:{...(myTok.ai||{}),on}},{merge:true});
+    toast(on?"رجّعنا Claude ✓":"المساعد هيستخدم Gemini بس"); closeLayer("sheet"); return;
   }
   if(e.target.id==="waOff"){
     const on=(myTok.wa||{}).on===false;
@@ -522,7 +547,8 @@ function renderChat(){
     let h=`<div class="msg q">${esc(x.q)}</div>`;
     if(x.status==="done"||x.status==="error"){
       const src=(x.src||[]).length?`<div class="src">📎 ${(x.src||[]).map(f=>f.l?`<a href="${esc(f.l)}" target="_blank" rel="noopener">${esc(f.n)}</a>`:`<span>${esc(f.n)}</span>`).join(" · ")}</div>`:"";
-      h+=`<div class="msg a${x.status==="error"?" err":""}">${esc(x.a||"").replace(/\*\*(.+?)\*\*/g,"<b>$1</b>").replace(/^#{1,4} /gm,"")}${src}</div>`;
+      const eg=x.engine==="claude"?'<div style="margin-top:6px;font-size:11px;color:var(--mute)">🟠 Claude</div>':x.engine==="gemini"?'<div style="margin-top:6px;font-size:11px;color:var(--mute)">🔵 Gemini</div>':"";
+      h+=`<div class="msg a${x.status==="error"?" err":""}">${esc(x.a||"").replace(/\*\*(.+?)\*\*/g,"<b>$1</b>").replace(/^#{1,4} /gm,"")}${src}${eg}</div>`;
     } else h+=`<div class="msg a"><span class="typing"><i></i><i></i><i></i></span> <span style="color:var(--mute);font-size:12.5px">${x.status==="working"?"بدوّر في الملفات…":(status.liveUntil>Date.now()?"وصل سؤالك…":"المساعد بيصحى، ممكن ياخد كام دقيقة…")}</span></div>`;
     return h;
   }).join("");

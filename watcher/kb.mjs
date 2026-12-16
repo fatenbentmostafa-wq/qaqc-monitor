@@ -10,7 +10,7 @@ const mammoth = require("mammoth");
 const TEXT_CAP = 280000;          // chars kept per file (Firestore docs are max 1 MB; Arabic is 2 bytes/char)
 const PER_SCAN = +(process.env.KB_PER_SCAN || 40);   // files indexed per scan (the first full pass takes a few scans)
 const MAX_SIZE = 25 * 1024 * 1024;
-const MODEL = process.env.QA_MODEL || "claude-sonnet-5-5";
+const MODEL = process.env.QA_MODEL || "claude-haiku-5-5";   // fast; Kareem's own Claude key (Max/Ultra/Team monthly API credits)
 const SHEET = ["xlsx", "xlsm", "xls", "csv", "ods", "zohosheet"];
 const DOC = ["docx", "zohowriter"];
 const PDF = ["pdf"];
@@ -215,21 +215,44 @@ export function makeKB({ db, admin, zget, API, pathOf }) {
     throw new Error("Gemini busy");
   }
 
-  async function askClaude(system, messages) {
-    const gk = process.env.GEMINI_API_KEY;
-    if (gk) return askGemini(gk, system, messages);
-    const key = process.env.ANTHROPIC_API_KEY;
-    if (!key) throw new Error("no-key");
-    for (let i = 0; i < 3; i++) {
+  // Claude first (key the owner saved in the app: tokens/{owner uid}.ai.claudeKey, or env ANTHROPIC_API_KEY);
+  // if Claude fails (no key, credits finished, plan stopped…) → free Gemini, so the assistant never stops.
+  let claudeKeyCache = null, claudeKeyAt = 0;
+  async function claudeKey() {
+    if (process.env.ANTHROPIC_API_KEY) return process.env.ANTHROPIC_API_KEY.trim();
+    if (Date.now() - claudeKeyAt < 60000) return claudeKeyCache;
+    claudeKeyAt = Date.now(); claudeKeyCache = "";
+    try {
+      const app = (await db.collection("config").doc("app").get()).data() || {};
+      if (app.owner) { const t = (await db.collection("tokens").doc(app.owner).get()).data() || {}; if (t.ai && t.ai.on !== false && t.ai.claudeKey) claudeKeyCache = String(t.ai.claudeKey).trim(); }
+    } catch {}
+    return claudeKeyCache;
+  }
+  async function askAnthropic(key, system, messages) {
+    for (let i = 0; i < 2; i++) {
       const r = await fetch("https://api.anthropic.com/v1/messages", { method: "POST",
         headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
         body: JSON.stringify({ model: MODEL, max_tokens: 1500, system, messages }) });
       const j = await r.json().catch(() => ({}));
-      if (r.status === 429 || r.status >= 500) { await new Promise(s => setTimeout(s, 3000 * (i + 1))); continue; }
-      if (!r.ok) throw new Error("Claude API " + r.status + ": " + (j.error?.message || "").slice(0, 150));
+      if ((r.status === 429 || r.status >= 500) && i === 0) { await new Promise(s => setTimeout(s, 2500)); continue; }
+      if (!r.ok) throw new Error("Claude API " + r.status + ": " + (j.error?.type || "") + " " + (j.error?.message || "").slice(0, 120));
       return (j.content || []).filter(c => c.type === "text").map(c => c.text).join("\n").trim();
     }
     throw new Error("Claude API busy");
+  }
+  let lastEngine = "";
+  async function askClaude(system, messages) {
+    const ck = await claudeKey();
+    if (ck) {
+      try { const t0 = Date.now(); const a = await askAnthropic(ck, system, messages); lastEngine = "claude"; console.log(`claude: ok in ${Date.now() - t0} ms`); await markEngine("claude", ""); return a; }
+      catch (e) { console.log("claude failed → gemini:", e.message.slice(0, 140)); await markEngine("gemini", e.message.slice(0, 140)); }
+    }
+    const gk = process.env.GEMINI_API_KEY;
+    if (gk) { const a = await askGemini(gk, system, messages); lastEngine = "gemini"; return a; }
+    throw new Error("no-key");
+  }
+  async function markEngine(engine, err) {
+    try { await db.collection("config").doc("status").set({ aiEngine: engine, aiClaudeError: err || null, aiAt: Date.now() }, { merge: true }); } catch {}
   }
 
   const SYSTEM = `You are the QA/QC assistant inside the «QA-QC Monitor» app of the Cali Coast QA/QC department.
@@ -286,7 +309,7 @@ ${d.q}`;
       // show the files the answer actually names; else the best-matching few
       const named = Object.keys(kb).filter(id => kb[id].n && a.includes(kb[id].n.replace(/\.[a-z0-9]+$/i, "")));
       const src = (named.length ? named : files.slice(0, 3)).slice(0, 5).map(id => ({ n: kb[id].n, l: kb[id].l || "" }));
-      await doc.ref.update({ status: "done", a, src, ms: Date.now() - t0, doneAt: admin.firestore.FieldValue.serverTimestamp() });
+      await doc.ref.update({ status: "done", a, src, ms: Date.now() - t0, engine: lastEngine, doneAt: admin.firestore.FieldValue.serverTimestamp() });
       console.log(`answered in ${Date.now() - t0} ms using ${files.length} files`);
     } catch (e) {
       const msg = e.message === "no-key" ? "المساعد لسه مش متفعّل — ناقص مفتاح الذكاء الاصطناعي (GEMINI_API_KEY)."
