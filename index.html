@@ -95,8 +95,9 @@ a.btn{text-align:center;text-decoration:none;box-sizing:border-box}
 .empty .big{font-size:40px;margin-bottom:8px}
 .more{display:block;margin:12px auto;padding:9px 18px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--mute)}
 /* sheets */
-.sheet-bg{position:fixed;inset:0;background:#0008;z-index:20;display:flex;align-items:flex-end}
-.sheet{width:100%;max-height:85vh;overflow:auto;background:var(--card);border-radius:22px 22px 0 0;border-top:1px solid var(--line);padding:18px 16px calc(env(safe-area-inset-bottom) + 18px)}
+.sheet-bg{position:fixed;inset:0;background:#0008;z-index:20;display:flex;align-items:flex-end;touch-action:none;overscroll-behavior:contain}
+html.locked,html.locked body{overflow:hidden;height:100%;overscroll-behavior:none}
+.sheet{width:100%;max-height:85vh;overflow:auto;overscroll-behavior:contain;touch-action:pan-y;-webkit-overflow-scrolling:touch;background:var(--card);border-radius:22px 22px 0 0;border-top:1px solid var(--line);padding:18px 16px calc(env(safe-area-inset-bottom) + 18px)}
 .sheet h3{margin:0 0 4px;font-size:17px}
 .sheet p.sub{margin:0 0 14px;color:var(--mute);font-size:13px}
 .btn{display:block;width:100%;padding:12px;border-radius:13px;border:1px solid var(--line);background:var(--card2);font-weight:700;margin-top:8px}
@@ -115,7 +116,8 @@ a.btn{text-align:center;text-decoration:none;box-sizing:border-box}
 .gate .msg{color:var(--del);text-align:center;font-size:13px;min-height:18px;margin-top:8px}
 .or{display:flex;align-items:center;gap:10px;color:var(--mute);font-size:12px;margin:14px 0 6px}
 .or:before,.or:after{content:"";flex:1;height:1px;background:var(--line)}
-.chat{position:fixed;inset:0;z-index:25;background:var(--bg);display:flex;flex-direction:column}
+.chat{position:fixed;inset:0;z-index:25;background:var(--bg);display:flex;flex-direction:column;overscroll-behavior:contain}
+.chat-body{overscroll-behavior:contain}
 .chat-top{display:flex;align-items:center;gap:10px;padding:calc(env(safe-area-inset-top) + 10px) 14px 10px;border-bottom:1px solid var(--line)}
 .chat-top>div{flex:1}
 .chat-top b{display:block;font-size:16px}
@@ -397,10 +399,11 @@ $("#menu").addEventListener("click",async e=>{
 
 /* ---------- phone «back» closes what's open (sheet → chat → CRM tab) instead of leaving the app ---------- */
 function pushLayer(name){ try{ history.pushState({ov:name},""); }catch(e){} }
-function showSheet(){ const open=!$("#menu").classList.contains("hide"); $("#menu").classList.remove("hide"); if(!open) pushLayer("sheet"); }
+function lockBg(){ const on=!$("#menu").classList.contains("hide")||!$("#chat").classList.contains("hide"); document.documentElement.classList.toggle("locked",on); }
+function showSheet(){ const open=!$("#menu").classList.contains("hide"); $("#menu").classList.remove("hide"); $("#menuSheet").scrollTop=0; if(!open) pushLayer("sheet"); lockBg(); }
 function hideTop(){
-  if(!$("#menu").classList.contains("hide")){ $("#menu").classList.add("hide"); return true; }
-  if(!$("#chat").classList.contains("hide")){ $("#chat").classList.add("hide"); return true; }
+  if(!$("#menu").classList.contains("hide")){ $("#menu").classList.add("hide"); lockBg(); return true; }
+  if(!$("#chat").classList.contains("hide")){ $("#chat").classList.add("hide"); lockBg(); return true; }
   if(view==="crm"){ setView("feed",true); return true; }
   return false;
 }
@@ -510,7 +513,7 @@ function listenAsks(){
 }
 function openChat(){
   if(!me) return toast("سجّل دخول الأول");
-  $("#chat").classList.remove("hide"); pushLayer("chat"); listenAsks(); renderChat();
+  $("#chat").classList.remove("hide"); pushLayer("chat"); lockBg(); listenAsks(); renderChat();
   const kb=status.kbTotal?` · فاهم ${status.kbTotal-(status.kbLeft||0)} من ${status.kbTotal} ملف`:"";
   $("#chatSub").textContent="بيرد من ملفات الفولدر"+kb;
 }
