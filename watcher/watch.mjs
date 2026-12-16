@@ -4,7 +4,7 @@
 import admin from "firebase-admin";
 import { readFileSync } from "node:fs";
 import { makeKB } from "./kb.mjs";
-import { makeCRM, whatsapp } from "./crm.mjs";
+import { makeCRM, whatsapp, waTargetsFrom } from "./crm.mjs";
 const CONF = JSON.parse(readFileSync(new URL("./config.json", import.meta.url), "utf8"));
 
 const ACC = process.env.ZOHO_ACCOUNTS || "https://accounts.zoho.com";
@@ -140,8 +140,30 @@ const subOf = (items, id, rootName) => { const ps = pathOf(items, id, rootName).
 // phone notifications (FCM) to everyone allowed in config/app
 const WHAT = { add: "اتضاف", edit: "اتعدّل محتواه", del: "اتمسح", move: "اتنقل لمكان تاني", rename: "اتغيّر اسمه" };
 const ICON = { add: "📄", edit: "📝", del: "🗑️", move: "📦", rename: "🏷️" };
+// WhatsApp for every folder change (Kareem chose «every movement»): one message per scan, up to 12 changes each
+async function waFolder(ev) {
+  const targets = await waTargetsFrom(db); if (!targets.length) return;
+  const hm = t => new Date(t).toLocaleTimeString("ar-EG", { timeZone: "Africa/Cairo", hour: "numeric", minute: "2-digit" });
+  const short = p => String(p || "").split(" / ").slice(1).join(" / ") || "الفولدر الرئيسي";
+  const line = e => {
+    const what = `${ICON[e.type] || "📄"} *${e.kind === "folder" ? "فولدر" : "ملف"} ${WHAT[e.type] || "اتغيّر"}*`;
+    const detail = e.type === "rename" ? `${e.oldName}  ←  ${e.name}` : e.name;
+    const where = e.type === "move" ? `من: ${short(e.from)}\nلـ: ${short(e.path)}` : `📂 ${short(e.path)}`;
+    return `${what}\n${detail}\n${where}\n👤 ${e.by || "مش معروف"} · 🕒 ${hm(e.at)}`;
+  };
+  const sorted = ev.slice().sort((a, b) => a.at - b.at);
+  const chunks = []; for (let i = 0; i < sorted.length && chunks.length < 3; i += 12) chunks.push(sorted.slice(i, i + 12));
+  const left = sorted.length - chunks.flat().length;
+  for (let i = 0; i < chunks.length; i++) {
+    let t = `📂 *حركة جديدة في فولدر QA-QC*${sorted.length > 1 ? ` (${sorted.length})` : ""}\n\n` + chunks[i].map(line).join("\n\n");
+    if (i === chunks.length - 1 && left > 0) t += `\n\n… و ${left} حركة كمان — افتح البرنامج تشوفهم كلهم.`;
+    for (const w of targets) await whatsapp(t + "\n\n— QA-QC Monitor", w.phone, w.key);
+  }
+}
+
 async function notify(ev) {
   if (!ev.length) return;
+  waFolder(ev).catch(e => console.log("whatsapp folder failed:", e.message));
   const app = (await db.collection("config").doc("app").get()).data() || {};
   const allowed = new Set([...(app.emails || []), app.ownerEmail || ""].map(x => String(x).toLowerCase()));
   const toks = (await db.collection("tokens").get()).docs.filter(d => allowed.has(String(d.get("email") || "").toLowerCase()) && d.get("token"));

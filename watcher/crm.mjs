@@ -25,6 +25,13 @@ export async function whatsapp(text, phone, key) {
   }
   return false;
 }
+// who gets WhatsApp: allowed members who turned it on in the app (tokens/{uid}.wa)
+export async function waTargetsFrom(db) {
+  const app = (await db.collection("config").doc("app").get()).data() || {};
+  const allowed = new Set([...(app.emails || []), app.ownerEmail || ""].map(x => String(x).toLowerCase()));
+  return (await db.collection("tokens").get()).docs.map(d => d.data())
+    .filter(d => d.wa && d.wa.on !== false && d.wa.phone && d.wa.key && allowed.has(String(d.email || "").toLowerCase())).map(d => d.wa);
+}
 function waText(list) {
   const at = new Date(Math.max(...list.map(x => x.at)));
   const when = at.toLocaleString("ar-EG", { timeZone: "Africa/Cairo", weekday: "long", day: "numeric", month: "numeric", hour: "numeric", minute: "2-digit" });
@@ -41,12 +48,7 @@ export function makeCRM({ db, admin, zget, notify }) {
   const col = db.collection("crm"), metaRef = db.collection("private").doc("crm");
 
   // everyone (allowed in config/app) who turned WhatsApp on in the app's menu
-  async function waTargets() {
-    const app = (await db.collection("config").doc("app").get()).data() || {};
-    const allowed = new Set([...(app.emails || []), app.ownerEmail || ""].map(x => String(x).toLowerCase()));
-    return (await db.collection("tokens").get()).docs.map(d => d.data())
-      .filter(d => d.wa && d.wa.on !== false && d.wa.phone && d.wa.key && allowed.has(String(d.email || "").toLowerCase())).map(d => d.wa);
-  }
+  const waTargets = () => waTargetsFrom(db);
 
   async function mget(tok, path) {
     const r = await fetch(MAIL + path, { headers: { Authorization: "Zoho-oauthtoken " + tok, Accept: "application/json" } });
