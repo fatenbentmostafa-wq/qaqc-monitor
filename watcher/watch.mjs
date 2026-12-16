@@ -26,7 +26,7 @@ async function zohoToken() {
   const tokRef = priv.doc("zoho");
   let refresh = (await tokRef.get()).get("refresh");
   const usedGrant = (await tokRef.get()).get("grantUsed");
-  if (GRANT && GRANT !== usedGrant && (!refresh || process.env.FORCE_GRANT === "1")) {
+  if (GRANT && GRANT !== usedGrant) {
     const r = await fetch(`${ACC}/oauth/v2/token`, { method: "POST", body: new URLSearchParams({
       grant_type: "authorization_code", client_id: CID, client_secret: CSEC, code: GRANT }) });
     const j = await r.json();

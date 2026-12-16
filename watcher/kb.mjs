@@ -73,7 +73,7 @@ export function makeKB({ db, admin, zget, API, pathOf }) {
         if (cache) cache[id] = { n: x.n, path: pathOf(items, x.p, rootName), m: x.m, by: x.mb || "", l: x.l || "", text };
         done++;
       } catch (e) {
-        failed++; console.log("kb: skip", x.n, "-", e.message);
+        failed++; console.log("kb: skip a file -", e.message);
         await kbCol.doc(id).set({ n: x.n, path: pathOf(items, x.p, rootName), m: x.m, by: x.mb || "", l: x.l || "", text: "" });
       }
       meta[id] = x.m;

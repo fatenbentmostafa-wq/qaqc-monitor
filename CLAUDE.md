@@ -65,6 +65,11 @@ A **read-only notification app**. It watches one Zoho WorkDrive folder and every
 - Writes `config/status` and `config/app.folderName`. Until it is set up, it exits 0 (no failure emails).
 - Rules publishing: the adminsdk key gets 403 on firebaserules. Kareem must add the IAM role «Firebase Rules Admin» to the `firebase-adminsdk` account; until then he pastes the rules by hand.
 - **Keep alive**: `.github/workflows/keepalive.yml` runs on the 1st of each month. It re-enables `watcher.yml` and commits `.github/keepalive.txt`, so GitHub's 60-day inactivity rule never switches the schedule off.
+- **Repo and logs are PUBLIC**: never print file contents or names from Kareem's data in Actions logs. For one-off data checks, use an encrypted probe: encrypt the output to a local RSA public key (AES-GCM + RSA-OAEP), commit only the public key, and decrypt locally. GitHub masks `{`/`}` at the ends of the printed JSON as `***`.
+- A new `ZOHO_GRANT_CODE` (one that differs from `private/zoho.grantUsed`) always replaces the stored refresh token. Use this to add scopes such as Zoho Mail.
+- Dashboard layout (`Dashboard and Summary/<date>/QA-QC_Dashboard_DD-MM-YYYY.xlsx`):
+  - Sheet «QC Summary» has one row per building: Zone, Building (B177), Units, Contractor, Progress, QC Inspection Date, QC Stage, QC Email to CRM Date, CRM Snag Date, Ready for Handover Email Date, Units Handed Over…
+  - «Nouby» has unit codes like CC-VC-177/1 with status and HO date; «HO Schedule» has client handovers; «QC Monitoring» has the Milestone 2 CRM stages.
 - Logs: `gh api repos/fatenbentmostafa-wq/qaqc-monitor/actions/jobs/<job id>/logs` (never print secrets).
 
 ## How to deploy
