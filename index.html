@@ -437,8 +437,10 @@ $("#menu").addEventListener("click",async e=>{
     $("#waMsg").textContent="⏳ بنبعت رسالة تجربة على الواتساب… (أقل من دقيقة)"; return;
   }
   if(e.target.id==="aiSave"){
-    const k=$("#aiKey").value.trim();
-    if(!/^sk-ant-[\w-]{20,}$/.test(k)) return toast("المفتاح لازم يبدأ بـ sk-ant-");
+    // PowerShell wraps the long token over lines: drop every space/line break, then pick the sk-ant-… part
+    const raw=$("#aiKey").value.replace(/\s+/g,"").replace(/[\u200e\u200f\u202a-\u202e]/g,"");
+    const k=(raw.match(/sk-ant-[A-Za-z0-9_-]{20,}/)||[""])[0];
+    if(!k) return toast(raw?"ده مش التوكن — لازم يبدأ بـ sk-ant-oat… انسخه كله تاني":"الصق التوكن الأول");
     await db.collection("tokens").doc(me.uid).set({email:(me.email||"").toLowerCase(),ai:{claudeKey:k,on:true}},{merge:true});
     $("#aiKey").value=""; toast("اتحفظ ✓ — أول سؤال جاي هيتجاوب بـ Claude"); closeLayer("sheet"); return;
   }
