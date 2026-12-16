@@ -99,7 +99,7 @@ export function makeKB({ db, admin, zget, API, pathOf }) {
   const STOP = new Set("في من على الى إلى عن ايه إيه اي ما هو هي اللي الي ده دي كان كام هل و او أو the a of to in is and for what which last آخر اخر".split(" "));
   const terms = q => [...new Set(norm(q).split(/[^\p{L}\p{N}-]+/u).filter(t => t.length > 1 && !STOP.has(t)))];
 
-  function retrieve(kb, question, budget = 45000) {
+  function retrieve(kb, question, budget = 30000) {
     const ts = terms(question);
     const chunks = [];
     for (const [id, d] of Object.entries(kb)) {
@@ -148,7 +148,7 @@ export function makeKB({ db, admin, zget, API, pathOf }) {
     const ver = n => parseFloat((/gemini-([\d.]+)/.exec(n) || [0, 0])[1]) || 0;
     const rank = n => (/flash/.test(n) && !/lite/.test(n) ? 0 : /hydrogen|neon/.test(n) ? 1 : /lite/.test(n) ? 2 : /pro/.test(n) ? 4 : 3);
     names.sort((a, b) => rank(a) - rank(b) || ver(b) - ver(a) || a.length - b.length);
-    geminiModels = [...new Set([fixed, ...names, "gemini-flash-latest", "gemini-4-hydrogen"].filter(Boolean))].slice(0, 8);
+    geminiModels = [...new Set([fixed, ...names, "gemini-flash-latest", "gemini-flash-lite-latest", "gemini-2.5-flash-lite"].filter(Boolean))].slice(0, 14);
     console.log("gemini models to try:", geminiModels.join(", "));
     return geminiModels;
   }
@@ -157,7 +157,7 @@ export function makeKB({ db, admin, zget, API, pathOf }) {
     let lastErr;
     for (const model of await geminiList(key)) {
       try { const t = await askGeminiModel(key, model, system, messages); if (model !== geminiModels[0]) geminiModels = [model, ...geminiModels.filter(m => m !== model)]; return t; }
-      catch (e) { lastErr = e; if (!/model-refused/.test(e.message)) throw e; console.log("gemini model refused:", model, e.message.slice(0, 120)); }
+      catch (e) { lastErr = e; console.log("gemini model failed:", model, e.message.slice(0, 110)); }   // any failure → next model (each has its own free quota)
     }
     if (lastErr && /429/.test(lastErr.message)) throw new Error("Gemini busy (free limit) — " + lastErr.message.slice(0, 120));
     throw lastErr || new Error("no gemini model");
