@@ -64,6 +64,7 @@ A **read-only notification app**. It watches one Zoho WorkDrive folder and every
   - a missing id → `del` (who is unknown from a listing)
 - Writes `config/status` and `config/app.folderName`. Until it is set up, it exits 0 (no failure emails).
 - Rules publishing: the adminsdk key gets 403 on firebaserules. Kareem must add the IAM role «Firebase Rules Admin» to the `firebase-adminsdk` account; until then he pastes the rules by hand.
+- **Keep alive**: `.github/workflows/keepalive.yml` runs on the 1st of each month. It re-enables `watcher.yml` and commits `.github/keepalive.txt`, so GitHub's 60-day inactivity rule never switches the schedule off.
 - Logs: `gh api repos/fatenbentmostafa-wq/qaqc-monitor/actions/jobs/<job id>/logs` (never print secrets).
 
 ## How to deploy
