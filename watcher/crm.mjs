@@ -156,8 +156,8 @@ export function makeCRM({ db, admin, zget, notify }) {
       }
     }
     await metaRef.set({ v: 2, done: [...done].slice(-500), at: Date.now() });
+    if (fresh.length) { const c = k => fresh.filter(f => f.kind === k).length; console.log(`crm: new entries ${fresh.length} (crm ${c("crm")}, handover ${c("ho")}, in dashboard ${fresh.filter(f => f.dash === "ok").length})${quiet ? " — rebuild, no push" : ""}`); }
     if (fresh.length && !quiet) {
-      console.log(`crm: ${fresh.length} new building entries`);
       const lines = fresh.slice(0, 4).map(f => `${f.kind === "ho" ? "🔑" : "🔍"} ${f.building}${f.units ? ` (${f.units} وحدة)` : ""} — ${f.dash === "ok" ? "✅ متحدث" : "⚠️ مش متحدث في الداشبورد"}`);
       const nHo = fresh.filter(f => f.kind === "ho").length, nCrm = fresh.length - nHo;
       const title = nHo && !nCrm ? `🔑 ${nHo === 1 ? "مبنى جاهز" : nHo + " مباني جاهزة"} للتسليم (Handover)` : nCrm && !nHo ? `📧 ${nCrm === 1 ? "مبنى اتبعت" : nCrm + " مباني اتبعتت"} للـ CRM` : `📧 ${nCrm} للـ CRM · 🔑 ${nHo} Handover`;
