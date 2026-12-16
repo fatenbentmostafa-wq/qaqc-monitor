@@ -54,6 +54,13 @@ A **read-only notification app**. It watches one Zoho WorkDrive folder and every
     - **Memory** lives in Firestore `memory/{id}` `{text,by,at}` and is written only by the watcher; it is shown to Claude in every system prompt, and the count is in `config/status.memCount`.
     - When Claude has no key, no credits, or errors, Gemini answers with the note «ℹ️ Claude مش متاح دلوقتي…». Verified Dec 16 (no key yet → Gemini fallback OK).
     - Answer tags: ✳ Claude / ✳ Claude · استعان بـ ✦ Gemini / ✦ Gemini.
+  - **v19 — subscription mode (Kareem has Pro, so no API credits)**:
+    - The owner runs `claude setup-token` once on a PC (a one-year `sk-ant-oat…` token) and pastes it in ☰ «✳ توكن / مفتاح Claude». It is saved in `tokens/{owner}.ai.claudeKey`.
+    - When the key starts with `sk-ant-oat`, `leadAnswerSub()` runs **Claude Code headless** (`claude -p --output-format json --model sonnet`, with `CLAUDE_CODE_OAUTH_TOKEN`). This draws from his plan's limits.
+    - Our tools reach it through `watcher/mcp-proxy.mjs`, a stdio MCP server that forwards `tools/call` to the watcher's local HTTP endpoint (`toolPort()` → `runTool`). Built-in tools are disallowed; only `mcp__qa__*` are allowed.
+    - The workflow installs the CLI (`curl … install.sh`). If it fails, Gemini still answers.
+    - Tag: «✳ Claude (اشتراكك)». `config/status.aiEngine` is `claude-sub`; `aiLast` = {ms, turns}.
+    - Personal use only (Kareem was told not to share it with the whole team).
   - (v17, replaced) **Two separate assistants**:
     - Two header icons: ✳ orange = Claude, ✦ blue = Gemini (`data-ai`, `openChat(engine)`). Each has its own conversation (`ask.want` = claude|gemini, `pickAsks()`), colour, and history used for follow-ups.
     - The watcher answers `want:"claude"` with Claude only; with no key or no credits it says «جرّب أيقونة Gemini». `want:"gemini"` gets Gemini only.

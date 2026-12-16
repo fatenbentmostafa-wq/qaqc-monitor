@@ -4,6 +4,11 @@
 // Never prints keys or tokens.
 import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
+import { spawn } from "node:child_process";
+import http from "node:http";
+import { writeFileSync, mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 const XLSX = require("xlsx");
 const mammoth = require("mammoth");
 
@@ -405,8 +410,66 @@ You think carefully about what the user really asks, use your tools to get facts
     } catch (e) { return "tool error: " + e.message.slice(0, 120); }
   }
 
+  // ---- Subscription mode: the owner's «claude setup-token» (sk-ant-oat…) runs Claude Code headless, drawing from his plan ----
+  let toolSrv = null, toolCtx = null;
+  async function toolPort() {
+    if (toolSrv) return toolSrv.address().port;
+    toolSrv = http.createServer((req, res) => {
+      let b = ""; req.on("data", c => b += c); req.on("end", async () => {
+        let out = "bad request";
+        try { const { name, input } = JSON.parse(b); out = toolCtx ? await runTool(name, input || {}, toolCtx) : "no active question"; } catch (e) { out = "tool error: " + e.message; }
+        res.setHeader("content-type", "application/json"); res.end(JSON.stringify({ text: String(out).slice(0, 60000) }));
+      });
+    });
+    await new Promise(r => toolSrv.listen(0, "127.0.0.1", r));
+    return toolSrv.address().port;
+  }
+  async function leadAnswerSub(token, d, prev, activity) {
+    const kb = await loadCache();
+    const mem = await memories();
+    const ctx = { kb, activity, used: new Set(), email: d.email, usedGemini: false, memChanged: false };
+    toolCtx = ctx;
+    const first = retrieve(kb, d.q, 9000); first.files.forEach(f => ctx.used.add(f));
+    const dir = mkdtempSync(join(tmpdir(), "qa-cc-"));
+    writeFileSync(join(dir, "tools.json"), JSON.stringify(TOOLS));
+    writeFileSync(join(dir, "mcp.json"), JSON.stringify({ mcpServers: { qa: { type: "stdio", command: process.execPath,
+      args: [new URL("./mcp-proxy.mjs", import.meta.url).pathname], env: { QA_TOOL_PORT: String(await toolPort()), QA_TOOLS: join(dir, "tools.json") } } } }));
+    const system = LEAD + `\n\nYour tools are the mcp__qa__* tools (search_files, ask_gemini, recent_activity, crm_list, save_memory, forget_memory). You have no other tools.` +
+      `\n\nToday: ${new Date().toISOString().slice(0, 16).replace("T", " ")} (Cairo UTC+2). Files indexed: ${Object.keys(kb).length}.` +
+      `\n\n## Your memory (saved earlier; id: text)\n${mem.length ? mem.map(m => `- ${m.id}: ${m.text}`).join("\n") : "(empty)"}`;
+    const convo = prev.map(p => `User: ${p.q}\nYou: ${p.a || "…"}`).join("\n\n");
+    const prompt = (convo ? `Earlier in this conversation:\n${convo}\n\n` : "") + `User's new message:\n${d.q}\n\n(Quick first look — best matching file excerpts:)\n${first.context || "(none)"}`;
+    const allowed = TOOLS.map(t => "mcp__qa__" + t.name).join(",");
+    const args = ["-p", "--output-format", "json", "--model", process.env.QA_SUB_MODEL || "sonnet", "--max-turns", "10",
+      "--append-system-prompt", system, "--mcp-config", join(dir, "mcp.json"), "--strict-mcp-config",
+      "--allowedTools", allowed, "--disallowedTools", "Bash,Edit,Write,MultiEdit,Read,Glob,Grep,WebFetch,WebSearch,Task,NotebookEdit,TodoWrite"];
+    const t0 = Date.now();
+    const out = await new Promise((resolve, reject) => {
+      const p = spawn("claude", args, { cwd: dir, env: { ...process.env, CLAUDE_CODE_OAUTH_TOKEN: token, ANTHROPIC_API_KEY: "" } });
+      let so = "", se = "";
+      const kill = setTimeout(() => { p.kill("SIGKILL"); reject(new Error("Claude subscription timeout")); }, 170000);
+      p.stdout.on("data", c => so += c); p.stderr.on("data", c => se += c);
+      p.on("error", e => { clearTimeout(kill); reject(new Error("Claude CLI not available: " + e.message)); });
+      p.on("close", code => { clearTimeout(kill); resolve({ code, so, se }); });
+      p.stdin.end(prompt);
+    });
+    toolCtx = null;
+    let j = null; try { j = JSON.parse(out.so.trim().split("\n").pop()); } catch {}
+    if (!j || j.is_error || j.subtype !== "success") {
+      const why = (j && (j.result || j.subtype)) || out.se.replace(/sk-ant-[\w-]+/g, "***").slice(0, 160) || ("exit " + out.code);
+      throw new Error("Claude subscription: " + String(why).slice(0, 160));
+    }
+    console.log(`claude subscription: ok in ${Date.now() - t0} ms, ${j.num_turns || "?"} turns`);
+    lastEngine = ctx.usedGemini ? "claude-sub+gemini" : "claude-sub";
+    await db.collection("config").doc("status").set({ aiEngine: "claude-sub", aiClaudeError: null, aiAt: Date.now(),
+      aiLast: { ms: Date.now() - t0, turns: j.num_turns || null, at: Date.now() } }, { merge: true }).catch(() => {});
+    if (ctx.memChanged) await db.collection("config").doc("status").set({ memCount: (await memCol.count().get()).data().count }, { merge: true }).catch(() => {});
+    return { a: String(j.result || "").trim(), used: [...ctx.used], kb };
+  }
+
   async function leadAnswer(d, prev, activity) {
     const key = await claudeKey(); if (!key) throw new Error("no-claude-key");
+    if (/^sk-ant-oat/.test(key)) return leadAnswerSub(key, d, prev, activity);
     const kb = await loadCache();
     const mem = await memories();
     const ctx = { kb, activity, used: new Set(), email: d.email, usedGemini: false, memChanged: false };

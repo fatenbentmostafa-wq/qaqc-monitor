@@ -386,15 +386,20 @@ function openMenu(){
   }
   const ai=myTok.ai||{};
   if(isOwner()){
-    const eng=status.aiEngine==="claude"?"✅ شغال على Claude دلوقتي":status.aiEngine==="gemini"&&ai.claudeKey?"⚠️ Claude مش شغال — المساعد شغال على Gemini المجاني"+(status.aiClaudeError?` (${esc(String(status.aiClaudeError).slice(0,60))})`:""):"المساعد شغال على Gemini المجاني";
-    h+=`<h3 style="margin-top:18px">✳ مفتاح Claude</h3><p class="sub">Claude هو المساعد اللي قدامك، وبيستعين بـ Gemini المجاني لما يحتاج يقرا كتير. لو Claude وقف لأي سبب، Gemini بيرد بداله لحد ما يرجع.</p>
-    <details style="margin-bottom:8px"><summary style="color:var(--acc2);font-size:13px">إزاي أجيب مفتاح Claude؟</summary>
+    const eng=status.aiEngine==="claude-sub"?"✅ شغال على اشتراك Claude بتاعك":status.aiEngine==="claude"?"✅ شغال على Claude دلوقتي":status.aiEngine==="gemini"&&ai.claudeKey?"⚠️ Claude مش شغال — المساعد شغال على Gemini المجاني"+(status.aiClaudeError?` (${esc(String(status.aiClaudeError).slice(0,60))})`:""):"المساعد شغال على Gemini المجاني";
+    h+=`<h3 style="margin-top:18px">✳ توكن / مفتاح Claude</h3><p class="sub">Claude هو المساعد اللي قدامك، وبيستعين بـ Gemini المجاني لما يحتاج يقرا كتير. لو Claude وقف لأي سبب، Gemini بيرد بداله لحد ما يرجع.</p>
+    <details style="margin-bottom:8px"><summary style="color:var(--acc2);font-size:13px">إزاي أجيب توكن اشتراكي (Pro)؟</summary>
+    <ol style="font-size:13px;color:var(--mute);line-height:1.9;padding-right:18px;margin:8px 0">
+      <li>على أي كمبيوتر: افتح PowerShell واكتب <b style="color:var(--text);direction:ltr;display:inline-block">irm https://claude.ai/install.ps1 | iex</b></li>
+      <li>اقفله وافتحه، واكتب <b style="color:var(--text);direction:ltr;display:inline-block">claude setup-token</b> وادخل بحساب Claude بتاعك.</li>
+      <li>هيطبعلك توكن بيبدأ بـ <b style="color:var(--text)">sk-ant-oat</b> — الصقه هنا. صالح سنة.</li></ol></details>
+    <details style="margin-bottom:8px"><summary style="color:var(--acc2);font-size:13px">أو مفتاح API مدفوع</summary>
     <ol style="font-size:13px;color:var(--mute);line-height:1.9;padding-right:18px;margin:8px 0">
       <li>افتح <a href="https://console.anthropic.com" target="_blank" rel="noopener" style="color:var(--acc2)">Claude Console</a> وادخل بنفس إيميل حساب Claude بتاعك.</li>
       <li>لو اشتراكك Max أو Ultra أو Team: اربط الـ Console بالاشتراك عشان تاخد رصيد الـ API الشهري المجاني معاه.</li>
       <li>ادخل <b style="color:var(--text)">API Keys</b> ← <b style="color:var(--text)">Create Key</b> وانسخه وحطه هنا.</li></ol></details>
-    <input class="inp" id="aiKey" dir="ltr" type="password" autocomplete="off" placeholder="${ai.claudeKey?"••••••• (محفوظ) — اكتب مفتاح جديد لو عايز تغيّره":"sk-ant-…"}" style="width:100%">
-    <button class="btn pri" id="aiSave">💾 احفظ مفتاح Claude</button>
+    <input class="inp" id="aiKey" dir="ltr" type="password" autocomplete="off" placeholder="${ai.claudeKey?"••••••• (محفوظ) — الصق توكن جديد لو عايز تغيّره":"sk-ant-oat… (توكن الاشتراك)"}" style="width:100%">
+    <button class="btn pri" id="aiSave">💾 احفظ</button>
     ${ai.claudeKey?`<button class="btn" id="aiOff">${ai.on===false?"▶️ رجّع Claude":"⏸️ استخدم Gemini بس"}</button>`:""}
     <p class="sub" style="margin-top:8px">${eng}</p>`;
   }
@@ -552,7 +557,7 @@ function renderChat(){
     let h=`<div class="msg q">${esc(x.q)}</div>`;
     if(x.status==="done"||x.status==="error"){
       const src=(x.src||[]).length?`<div class="src">📎 ${(x.src||[]).map(f=>f.l?`<a href="${esc(f.l)}" target="_blank" rel="noopener">${esc(f.n)}</a>`:`<span>${esc(f.n)}</span>`).join(" · ")}</div>`:"";
-      const eg=x.engine==="claude"?'<div style="margin-top:6px;font-size:11px;color:var(--mute)">✳ Claude</div>':x.engine==="claude+gemini"?'<div style="margin-top:6px;font-size:11px;color:var(--mute)">✳ Claude · استعان بـ ✦ Gemini</div>':x.engine==="gemini"?'<div style="margin-top:6px;font-size:11px;color:var(--mute)">✦ Gemini</div>':"";
+      const eg=/^claude-sub/.test(x.engine||"")?`<div style="margin-top:6px;font-size:11px;color:var(--mute)">✳ Claude (اشتراكك)${x.engine==="claude-sub+gemini"?" · استعان بـ ✦ Gemini":""}</div>`:x.engine==="claude"?'<div style="margin-top:6px;font-size:11px;color:var(--mute)">✳ Claude</div>':x.engine==="claude+gemini"?'<div style="margin-top:6px;font-size:11px;color:var(--mute)">✳ Claude · استعان بـ ✦ Gemini</div>':x.engine==="gemini"?'<div style="margin-top:6px;font-size:11px;color:var(--mute)">✦ Gemini</div>':"";
       h+=`<div class="msg a${x.status==="error"?" err":""}">${esc(x.a||"").replace(/\*\*(.+?)\*\*/g,"<b>$1</b>").replace(/^#{1,4} /gm,"")}${src}${eg}</div>`;
     } else h+=`<div class="msg a"><span class="typing"><i></i><i></i><i></i></span> <span style="color:var(--mute);font-size:12.5px">${x.status==="working"?"بدوّر في الملفات…":(status.liveUntil>Date.now()?"وصل سؤالك…":"المساعد بيصحى، ممكن ياخد كام دقيقة…")}</span></div>`;
     return h;

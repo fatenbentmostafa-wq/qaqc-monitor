@@ -29,6 +29,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Claude Code CLI (for the owner's subscription token)
+        run: |
+          curl -fsSL https://claude.ai/install.sh | bash >/dev/null 2>&1 || echo "claude cli install failed (Gemini fallback still works)"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - name: Install
         run: npm install --no-save --no-audit --no-fund firebase-admin@12 xlsx@0.18.5 mammoth@1 pdfjs-dist@4
       - name: Watch
