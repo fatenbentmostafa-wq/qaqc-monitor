@@ -37,6 +37,15 @@ A **read-only notification app**. It watches one Zoho WorkDrive folder and every
   - Scope: `WorkDrive.files.READ,WorkDrive.teamfolders.READ,WorkDrive.team.READ`.
   - It lives at most 10 min. The watcher exchanges it once and keeps the refresh token in Firestore `private/zoho`; no client rule allows reading it.
 - ✅ Connected Dec 16 2026. Root folder «QA-QC Monitoring Cali Coast», id `uqi2qb776201ebd324717b2f81b3003dceaf4` (same as its share-link id). The first scan saw 728 items in 113 API calls. Watch the Zoho API limits; a later optimization could skip subtrees whose folders didn't change.
+- **Live loop + «🔄 حدّث دلوقتي»**:
+  - Each run stays alive `LOOP_MIN`=20 min and scans every `SCAN_EVERY`=5 min. It also listens to `tokens` where `refreshAt` > its start time, and scans within seconds when someone presses 🔄 (the app writes `tokens/{uid}.refreshAt`).
+  - `config/status.liveUntil` tells the app whether a run is alive.
+  - The next run queues behind (concurrency group `watcher`); the job timeout is 30 min.
+- **APK**: `android-app/` (Capacitor, appId `Com.kareem.qaqcmonitor` — capital C to match the Firebase Android app).
+  - Built by `.github/workflows/android.yml` and published to the release tag `app`: https://github.com/fatenbentmostafa-wq/qaqc-monitor/releases/download/app/qaqc-monitor.apk
+  - The signing key is made once by `android-app/scripts/keystore.mjs` and kept in Firestore `private/keystore` (alias `qaqc`).
+  - SHA-1 `71:03:3F:D0:A5:5F:89:D7:B1:9F:EB:BB:FD:44:59:CE:8C:50:49:16` must be in the Firebase Android app for Google sign-in.
+  - Push uses `@capacitor-firebase/messaging`; the token is saved in `tokens/{uid}`, and the watcher's `notify()` sends via FCM.
 - Snapshot: `private/snap` + `private/snap_N` chunks. The first run only saves the snapshot.
 - Diff → events:
   - a new id → `add` (`created_by`)

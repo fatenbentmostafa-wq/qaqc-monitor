@@ -18,7 +18,7 @@ const priv = db.collection("private");          // rules give clients no access 
 const statusRef = db.collection("config").doc("status");
 
 async function setStatus(ok, error) {
-  await statusRef.set({ lastRun: admin.firestore.FieldValue.serverTimestamp(), ok, error: error || null }, { merge: true });
+  await statusRef.set({ lastRun: admin.firestore.FieldValue.serverTimestamp(), ok, error: error || null, ...(ok ? { lastOk: admin.firestore.FieldValue.serverTimestamp() } : {}) }, { merge: true });
 }
 
 async function zohoToken() {
@@ -163,12 +163,10 @@ async function notify(ev) {
   for (const i of bad) await toks[i].ref.delete().catch(() => {});
 }
 
-async function main() {
-  if (!CID || !CSEC) { console.log("not set up yet (Zoho client missing) — nothing to do"); return; }
-  const tok = await zohoToken();
-  if (!ROOT) ROOT = await findRoot(tok);
+let snapMem = null;   // last snapshot kept in memory between scans of this run
+async function scanOnce(tok) {
   const { rootName, items } = await listTree(tok);
-  const old = await loadSnap();
+  const old = snapMem || await loadSnap();
   const now = Date.now(), ev = [];
   if (old) {
     for (const [id, x] of Object.entries(items)) {
@@ -187,11 +185,37 @@ async function main() {
     for (const e of ev.slice(i, i + 400)) b.set(db.collection("events").doc(), { ...e, at: admin.firestore.Timestamp.fromMillis(Math.min(e.at, now)) });
     await b.commit();
   }
-  await saveSnap(items);
+  await saveSnap(items); snapMem = items;
   try { await notify(ev); } catch (e) { console.log("push failed:", e.message); }
   await db.collection("config").doc("app").set({ folderName: rootName }, { merge: true });
   await setStatus(true);
   console.log(`events written: ${ev.length}`);
+}
+
+// One run stays alive ~LOOP_MIN minutes: scans every SCAN_EVERY minutes, and right away when someone
+// presses «حدّث دلوقتي» in the app (that writes tokens/{uid}.refreshAt). The next scheduled run queues behind it.
+const LOOP_MIN = +(process.env.LOOP_MIN || 20), SCAN_EVERY = +(process.env.SCAN_EVERY || 5);
+async function main() {
+  if (!CID || !CSEC) { console.log("not set up yet (Zoho client missing) — nothing to do"); return; }
+  const start = Date.now(), end = start + LOOP_MIN * 60000;
+  let tok = await zohoToken(), tokAt = Date.now();
+  if (!ROOT) ROOT = await findRoot(tok);
+  await statusRef.set({ liveUntil: admin.firestore.Timestamp.fromMillis(end) }, { merge: true });
+  let want = true, lastScan = 0, lastReq = start;
+  const unsub = db.collection("tokens").where("refreshAt", ">", admin.firestore.Timestamp.fromMillis(start)).onSnapshot(q => {
+    for (const d of q.docs) { const t = d.get("refreshAt")?.toMillis?.() || 0; if (t > lastReq) { lastReq = t; want = true; console.log("refresh asked"); } }
+  }, e => console.log("listen failed:", e.message));
+  while (Date.now() < end) {
+    if (want || Date.now() - lastScan >= SCAN_EVERY * 60000) {
+      want = false;
+      if (Date.now() - tokAt > 45 * 60000) { tok = await zohoToken(); tokAt = Date.now(); }
+      try { await scanOnce(tok); }
+      catch (e) { console.log("scan failed:", e.message); await setStatus(false, String(e.message).slice(0, 200)).catch(() => {}); }
+      lastScan = Date.now();
+    }
+    await new Promise(r => setTimeout(r, 3000));
+  }
+  unsub();
 }
 
 main().then(() => process.exit(0)).catch(async e => {

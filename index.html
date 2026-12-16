@@ -27,6 +27,8 @@ button{font:inherit;color:inherit;cursor:pointer}
 .status{margin-top:10px;display:flex;align-items:center;gap:8px;color:var(--mute);font-size:12.5px}
 .dot{width:8px;height:8px;border-radius:50%;background:var(--add);box-shadow:0 0 0 4px #34D39922}
 .dot.old{background:var(--acc);box-shadow:0 0 0 4px #F5B84122}
+@keyframes spin{to{transform:rotate(360deg)}}
+.icon-btn.busy{animation:spin 1s linear infinite;border-color:var(--acc)}
 .dot.off{background:var(--del);box-shadow:0 0 0 4px #F8717122}
 /* stats */
 .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;padding:6px 16px 4px}
@@ -109,6 +111,7 @@ select.inp{appearance:none;background-image:linear-gradient(45deg,transparent 50
       <div class="logo">QC</div>
       <div><h1>QA-QC Monitor</h1><small id="folderName">فولدر الجودة</small></div>
       <div class="sp"></div>
+      <button class="icon-btn" id="refresh" title="حدّث دلوقتي">🔄</button>
       <button class="icon-btn" id="readAll" title="علّم الكل مقروء">🔔<span class="badge hide" id="unread">0</span></button>
       <button class="icon-btn" id="menuBtn" title="القايمة">☰</button>
     </div>
@@ -225,8 +228,14 @@ function renderFeed(){
   if(list.length>limitN) html+=`<button class="more" id="more">اعرض أكتر (${list.length-limitN})</button>`;
   $("#feed").innerHTML=html;
 }
+let refreshAsk=0;
 function renderStatus(){
   const d=$("#stDot"), t=$("#stTxt");
+  if(refreshAsk){
+    const done=status.lastRun&&status.lastRun>refreshAsk;
+    if(done){ refreshAsk=0; $("#refresh").classList.remove("busy"); toast(status.ok===false?"الفحص ماخلصش — جرّب تاني":"خلص الفحص ✓"); }
+    else { d.className="dot old"; t.textContent=(status.liveUntil>Date.now())?"بيدوّر على الجديد في الفولدر… (أقل من دقيقة)":"المراقب بيصحى… ممكن ياخد كام دقيقة"; return; }
+  }
   if(!status.lastRun){ d.className="dot old"; t.textContent="المراقبة لسه مشتغلتش"; return; }
   const m=(Date.now()-status.lastRun)/6e4;
   d.className="dot"+(status.ok===false?" off":m>30?" old":"");
@@ -242,6 +251,14 @@ $("#q").addEventListener("input",e=>{filt.q=e.target.value; renderFeed();});
 $("#feed").addEventListener("click",e=>{ if(e.target.id==="more"){ limitN+=200; renderFeed(); } });
 $("#readAll").addEventListener("click",()=>{ seen=Date.now(); LS.set("qm-seen",seen); renderFeed(); toast("اتعلّم الكل مقروء ✓"); });
 setInterval(renderStatus,60000);
+$("#refresh").addEventListener("click",async()=>{
+  if(!me||!db) return toast("سجّل دخول الأول");
+  if(refreshAsk) return;
+  refreshAsk=Date.now(); $("#refresh").classList.add("busy"); renderStatus();
+  try{ await db.collection("tokens").doc(me.uid).set({refreshAt:fb.firestore.FieldValue.serverTimestamp(),email:(me.email||"").toLowerCase()},{merge:true}); }
+  catch(e){ refreshAsk=0; $("#refresh").classList.remove("busy"); renderStatus(); toast("الطلب ماوصلش — اتأكد من النت"); }
+  setTimeout(()=>{ if(refreshAsk){ refreshAsk=0; $("#refresh").classList.remove("busy"); renderStatus(); toast("المراقب هيكمّل الفحص خلال دقايق"); } },8*60000);
+});
 
 /* ---------- menu / admin ---------- */
 const isOwner=()=>me&&cfg&&(cfg.owner===me.uid||(cfg.ownerEmail||"").toLowerCase()===(me.email||"").toLowerCase());
@@ -326,7 +343,7 @@ function listen(){
   },err=>{
     if(err.code==="permission-denied") showGate(true,"الحساب ده مش متضاف للبرنامج — كلّم الأدمن");
   }));
-  unsub.push(db.collection("config").doc("status").onSnapshot(s=>{ status=s.data()||{}; if(status.lastRun&&status.lastRun.toMillis) status.lastRun=status.lastRun.toMillis(); renderStatus(); },()=>{}));
+  unsub.push(db.collection("config").doc("status").onSnapshot(s=>{ status=s.data()||{}; for(const k of ["lastRun","liveUntil","lastOk"]) if(status[k]&&status[k].toMillis) status[k]=status[k].toMillis(); renderStatus(); },()=>{}));
   unsub.push(db.collection("events").orderBy("at","desc").limit(1000).onSnapshot(s=>{
     events=s.docs.map(d=>{const x=d.data(); return {...x,id:d.id,at:x.at&&x.at.toMillis?x.at.toMillis():+x.at};});
     if(!seen&&events.length){ seen=events[0].at; LS.set("qm-seen",seen); } // first open: nothing is "new"

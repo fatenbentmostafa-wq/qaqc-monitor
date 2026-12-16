@@ -1,6 +1,6 @@
 name: Watch WorkDrive
 
-# Every 5 minutes (GitHub often runs it 5–15 min late): compares the WorkDrive folder with the last snapshot
+# Each run stays alive ~20 min (scans every 5 min + instantly on «حدّث دلوقتي»); a new run is queued every 5 min. Compares the WorkDrive folder with the last snapshot
 # and writes what changed to Firestore. Secrets are added by Kareem himself.
 on:
   workflow_dispatch:
@@ -19,7 +19,7 @@ concurrency:
 jobs:
   watch:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
