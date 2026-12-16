@@ -245,7 +245,7 @@ const firebaseConfig={
 };
 const $=s=>document.querySelector(s);
 const esc=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const APP_VER="v27";
+const APP_VER="v28";
 const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
 
 /* ---------- state ---------- */
@@ -366,7 +366,7 @@ $("#health").addEventListener("click",e=>{ const b=e.target.closest("[data-h]");
 addEventListener("online",renderHealth); addEventListener("offline",renderHealth); setInterval(renderHealth,30000);
 
 /* 📲 auto-update: when a new version is published, show a loading cover and reload by itself (no need to close the app) */
-const NEWS={"v27":["كارت Claude فيه اسم الحساب والاستهلاك بيتحدث لوحده من حساب Claude","زرار الإرسال يمين والمايك شمال","Claude بيرد عليك بالصوت تلقائي 🔊","«🔄 حدّث دلوقتي» بقى بياخد ثواني","شريط فوق بيوضح مين متصل: النت، السيرفر، Zoho، Claude، Gemini","البرنامج بيتحدث لوحده من غير ما تقفله"]};
+const NEWS={"v28":["لو المايك مش شغال، البرنامج بيوريك تنزّل النسخة اللي فيها إذن المايك","كارت Claude فيه اسم الحساب والاستهلاك بيتحدث لوحده من حساب Claude","زرار الإرسال يمين والمايك شمال","Claude بيرد عليك بالصوت تلقائي 🔊","«🔄 حدّث دلوقتي» بقى بياخد ثواني","شريط فوق بيوضح مين متصل: النت، السيرفر، Zoho، Claude، Gemini","البرنامج بيتحدث لوحده من غير ما تقفله"]};
 let updBusy=false;
 async function checkUpdate(){
   if(updBusy||window.QM_DEMO||!navigator.onLine) return;
@@ -700,6 +700,16 @@ const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
 let rec=null, recChunks=[], recStream=null, recT0=0, recTimer=null, srObj=null;
 function recUI(on,txt){ $("#recBar").classList.toggle("hide",!on); if(txt) $("#recTxt").textContent=txt; }
 function stopStream(){ try{ recStream&&recStream.getTracks().forEach(t=>t.stop()); }catch(e){} recStream=null; clearInterval(recTimer); }
+// mic blocked: on the APK this almost always means an old APK without the microphone permission → offer the new one
+function micHelp(){
+  const apk="https://github.com/fatenbentmostafa-wq/qaqc-monitor/releases/download/app/qaqc-monitor.apk";
+  $("#menuSheet").innerHTML=NATIVE?`<h3>🎤 المايك محتاج النسخة الجديدة من البرنامج</h3>
+    <p class="sub" style="line-height:1.9">البرنامج اللي على جهازك نسخة قديمة ومافيهاش إذن المايك، عشان كده مش لاقيه في الإعدادات.</p>
+    <ol style="line-height:2;padding-right:20px;margin:8px 0 14px"><li>دوس الزرار تحت ونزّل البرنامج.</li><li>افتح الملف ودوس <b>تحديث / Update</b>. هيتحدث فوق القديم وبياناتك زي ما هي.</li><li>افتح البرنامج ودوس 🎤، وهيسألك «تسمح بالمايك؟» قول <b>سماح</b>.</li></ol>
+    <a class="btn pri" href="${apk}" target="_blank" rel="noopener" style="display:block;text-align:center;text-decoration:none">⬇️ نزّل النسخة الجديدة</a><button class="btn" id="closeM">قفل</button>`
+   :`<h3>🎤 اسمح بالمايك</h3><p class="sub" style="line-height:1.9">دوس على علامة 🔒 جنب عنوان الصفحة فوق ← <b>الأذونات / Permissions</b> ← <b>الميكروفون</b> ← <b>سماح</b>، وبعدين جرّب تاني.</p><button class="btn pri" id="closeM">تمام</button>`;
+  showSheet();
+}
 async function startVoice(){
   if(!me) return toast("سجّل دخول الأول");
   if(SR&&!NATIVE){
@@ -714,7 +724,7 @@ async function startVoice(){
   }
   if(!navigator.mediaDevices||!window.MediaRecorder) return toast("الموبايل ده مش بيدعم التسجيل");
   try{ recStream=await navigator.mediaDevices.getUserMedia({audio:true}); }
-  catch(e){ return toast("لازم تسمح للبرنامج يستخدم المايك"); }
+  catch(e){ return micHelp(); }
   const mime=["audio/webm;codecs=opus","audio/ogg;codecs=opus","audio/mp4","audio/webm"].find(m=>MediaRecorder.isTypeSupported&&MediaRecorder.isTypeSupported(m))||"";
   rec=new MediaRecorder(recStream,mime?{mimeType:mime,audioBitsPerSecond:24000}:undefined); recChunks=[];
   rec.ondataavailable=e=>{ if(e.data&&e.data.size) recChunks.push(e.data); };
