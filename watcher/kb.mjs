@@ -293,5 +293,5 @@ ${d.q}`;
     for (const d of q.docs) await answerOne(d, items, act);
   }
 
-  return { syncKB, answerPending };
+  return { syncKB, answerPending, download };
 }

@@ -4,6 +4,7 @@
 import admin from "firebase-admin";
 import { readFileSync } from "node:fs";
 import { makeKB } from "./kb.mjs";
+import { makeCRM } from "./crm.mjs";
 const CONF = JSON.parse(readFileSync(new URL("./config.json", import.meta.url), "utf8"));
 
 const ACC = process.env.ZOHO_ACCOUNTS || "https://accounts.zoho.com";
@@ -154,6 +155,15 @@ async function notify(ev) {
     msgs.push({ title: `🔔 ${ev.length} تغيير جديد في QA-QC`,
       body: [["add", "إضافة"], ["edit", "تعديل"], ["del", "مسح"], ["move", "نقل"]].filter(([k]) => c(k)).map(([k, l]) => `${l} ${c(k)}`).join(" · ") });
   }
+  await pushMsgs(msgs, toks);
+}
+async function pushMsgs(msgs, toks) {
+  if (!toks) {
+    const app = (await db.collection("config").doc("app").get()).data() || {};
+    const allowed = new Set([...(app.emails || []), app.ownerEmail || ""].map(x => String(x).toLowerCase()));
+    toks = (await db.collection("tokens").get()).docs.filter(d => allowed.has(String(d.get("email") || "").toLowerCase()) && d.get("token"));
+  }
+  if (!toks.length) return;
   const tokens = toks.map(d => d.get("token")), bad = new Set();
   for (const m of msgs) {
     const r = await admin.messaging().sendEachForMulticast({ tokens, notification: m,
@@ -223,6 +233,7 @@ async function scanOnce(tok) {
   try { await notify(ev); } catch (e) { console.log("push failed:", e.message); }
   try { await backfillDeletes(tok); } catch (e) { console.log("backfill failed:", e.message); }
   try { await KB.syncKB(tok, items, rootName); } catch (e) { console.log("kb sync failed:", e.message); }
+  try { await CRM.sync(tok, items, KB.download); } catch (e) { console.log("crm sync failed:", e.message); }
   await db.collection("config").doc("app").set({ folderName: rootName }, { merge: true });
   await setStatus(true);
   console.log(`events written: ${ev.length}`);
@@ -238,6 +249,7 @@ async function main() {
   if (!ROOT) ROOT = await findRoot(tok);
   await statusRef.set({ liveUntil: admin.firestore.Timestamp.fromMillis(end) }, { merge: true });
   globalThis.KB = makeKB({ db, admin, zget, API, pathOf });
+  globalThis.CRM = makeCRM({ db, admin, zget, notify: m => pushMsgs(m) });
   let want = true, lastScan = 0, lastReq = start, wantAsk = true;
   const unsubAsk = db.collection("ask").where("status", "==", "new").onSnapshot(q => { if (!q.empty) wantAsk = true; }, e => console.log("ask listen failed:", e.message));
   const unsub = db.collection("tokens").where("refreshAt", ">", admin.firestore.Timestamp.fromMillis(start)).onSnapshot(q => {

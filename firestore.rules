@@ -22,6 +22,9 @@ service cloud.firestore {
     match /events/{id} {
       allow read: if member();
     }
+    match /crm/{id} {
+      allow read: if member();
+    }
     // questions to the assistant: each person writes and reads only their own; answers come from the watcher
     match /ask/{id} {
       allow create: if member() && request.resource.data.uid == request.auth.uid

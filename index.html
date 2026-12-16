@@ -71,6 +71,14 @@ select.inp{appearance:none;background-image:linear-gradient(45deg,transparent 50
 .dhead{display:flex;gap:12px;align-items:center}
 .dhead .ic{width:48px;height:48px;border-radius:14px;display:grid;place-items:center;font-size:22px}
 a.btn{text-align:center;text-decoration:none;box-sizing:border-box}
+.views{display:flex;gap:6px;margin:4px 16px 2px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:4px}
+.views button{flex:1;border:0;background:none;padding:9px 6px;border-radius:10px;font-size:13.5px;color:var(--mute);font-weight:700;position:relative}
+.views button.on{background:var(--card2);color:var(--text)}
+.vb{display:inline-grid;place-items:center;min-width:18px;height:18px;padding:0 5px;margin-right:6px;border-radius:9px;background:var(--del);color:#fff;font-size:11px}
+.cu .ic{background:#3FA7F51A}
+.st-ok{color:var(--add)} .st-bad{color:#FBBF24}
+.pill{display:inline-block;margin-top:6px;padding:4px 9px;border-radius:9px;font-size:12px;font-weight:700}
+.pill.ok{background:#34D3991A;color:var(--add)} .pill.bad{background:#FBBF241A;color:#FBBF24}
 .empty{text-align:center;color:var(--mute);padding:50px 20px}
 .empty .big{font-size:40px;margin-bottom:8px}
 .more{display:block;margin:12px auto;padding:9px 18px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--mute)}
@@ -154,6 +162,15 @@ a.btn{text-align:center;text-decoration:none;box-sizing:border-box}
     <div class="status"><span class="dot" id="stDot"></span><span id="stTxt">بيحمّل…</span></div>
   </div>
 
+  <div class="views" id="views"><button data-v="feed" class="on">📂 حركة الفولدر</button><button data-v="crm">📧 وحدات الـ CRM<span class="vb hide" id="crmBadge"></span></button></div>
+
+  <div id="crmView" class="hide">
+    <div class="stats" id="crmStats"></div>
+    <div class="filters"><div class="chips" id="crmChips"></div></div>
+    <div class="feed" id="crmFeed"></div>
+  </div>
+
+  <div id="feedView">
   <div class="stats" id="stats"></div>
 
   <div class="filters">
@@ -165,6 +182,7 @@ a.btn{text-align:center;text-decoration:none;box-sizing:border-box}
   </div>
 
   <div class="feed" id="feed"></div>
+  </div>
 </div>
 
 <div class="chat hide" id="chat">
@@ -358,6 +376,56 @@ $("#menu").addEventListener("click",async e=>{
   if(rm){ await cfgRef.update({emails:fb.firestore.FieldValue.arrayRemove(rm)}); toast("اتشال ✓"); }
 });
 
+/* ---------- CRM units (from e-mail, checked against the newest dashboard) ---------- */
+let crm=[], crmUnsub=null, crmFilt="all", view="feed";
+const crmOk=x=>x.dash==="ok";
+function renderCRM(){
+  const bad=crm.filter(x=>!crmOk(x)).length;
+  $("#crmBadge").textContent=bad; $("#crmBadge").classList.toggle("hide",!bad);
+  if(view!=="crm") return;
+  const units=crm.reduce((a,x)=>a+(+x.units||0),0);
+  $("#crmStats").innerHTML=`<div class="stat"><b>${crm.length}</b><span>مبنى اتبعت</span></div><div class="stat"><b>${units||"—"}</b><span>وحدة</span></div><div class="stat add"><b>${crm.length-bad}</b><span>متحدث ✅</span></div><div class="stat del"><b style="color:#FBBF24">${bad}</b><span>مش متحدث ⚠️</span></div>`;
+  $("#crmChips").innerHTML=[["all","الكل"],["bad","⚠️ مش متحدث في الداشبورد"],["ok","✅ متحدث"]].map(([k,l])=>`<button class="chip${crmFilt===k?" on":""}" data-cf="${k}">${l}</button>`).join("");
+  const list=crm.filter(x=>crmFilt==="all"||(crmFilt==="ok")===crmOk(x));
+  if(!list.length){ $("#crmFeed").innerHTML=`<div class="empty"><div class="big">📭</div>${crm.length?"مفيش حاجة بالفلتر ده":"لسه مفيش إيميلات CRM متسجلة — أول ما يوصل إيميل هيظهر هنا"}</div>`; return; }
+  let h="", last="";
+  for(const x of list){
+    const dl=dayLabel(x.at); if(dl!==last){ h+=`<div class="day">${dl}</div>`; last=dl; }
+    h+=`<div class="ev cu" data-crm="${esc(x.id)}"><div class="ic">🏢</div><div class="bd">
+      <div class="nm" style="direction:rtl;text-align:right">مبنى ${esc(x.building)}${x.zone?` · Zone ${esc(x.zone)}`:""}</div>
+      <div class="meta"><span>🏠 <b>${x.units?esc(x.units)+" وحدة":"—"}</b></span><span>👤 ${esc(x.from||"—")}</span><span>🕒 ${hm(x.at)}</span>${x.resent?"<span>🔁 إعادة إرسال</span>":""}</div>
+      <span class="pill ${crmOk(x)?"ok":"bad"}">${crmOk(x)?"✅ متحدث في الداشبورد":"⚠️ "+esc(x.dashNote||"لسه مش متحدث على السيرفر")}</span>
+    </div></div>`;
+  }
+  $("#crmFeed").innerHTML=h;
+}
+function listenCRM(){
+  if(crmUnsub||!db) return;
+  crmUnsub=db.collection("crm").orderBy("at","desc").limit(300).onSnapshot(q=>{
+    crm=q.docs.map(d=>{const x=d.data(); return {...x,id:d.id,at:x.at&&x.at.toMillis?x.at.toMillis():+x.at};}); renderCRM();
+  },()=>{});
+}
+function setView(v){
+  view=v; document.querySelectorAll("#views button").forEach(b=>b.classList.toggle("on",b.dataset.v===v));
+  $("#feedView").classList.toggle("hide",v!=="feed"); $("#crmView").classList.toggle("hide",v!=="crm");
+  if(v==="crm"){ listenCRM(); renderCRM(); }
+}
+$("#views").addEventListener("click",e=>{ const b=e.target.closest("[data-v]"); if(b) setView(b.dataset.v); });
+$("#crmChips").addEventListener("click",e=>{ const b=e.target.closest("[data-cf]"); if(b){ crmFilt=b.dataset.cf; renderCRM(); } });
+$("#crmFeed").addEventListener("click",e=>{
+  const c=e.target.closest("[data-crm]"); if(!c) return;
+  const x=crm.find(y=>y.id===c.dataset.crm); if(!x) return;
+  const full=new Date(x.at).toLocaleString("ar-EG",{weekday:"long",day:"numeric",month:"long",hour:"numeric",minute:"2-digit"});
+  const row=(k,v)=>v?`<dt>${k}</dt><dd>${esc(v)}</dd>`:"";
+  let h=`<div class="dhead"><div class="ic" style="background:#3FA7F51A">🏢</div><div><div class="what" style="font-weight:700;color:var(--acc2)">اتبعت للـ CRM</div><div style="font-weight:800;font-size:17px">مبنى ${esc(x.building)}</div></div></div>
+  <dl class="det">${row("الزون",x.zone)}${row("عدد الوحدات",x.units?x.units+" وحدة":"")}${row("الإيميل وصل",full)}${row("من",x.from)}${row("الموضوع",x.subject)}${x.resent?row("ملاحظة","المبنى ده اتبعت قبل كده — ده إعادة إرسال"):""}</dl>
+  <h3 style="margin:16px 0 4px;font-size:15px">📊 في آخر داشبورد على السيرفر</h3>
+  <dl class="det">${row("الحالة",crmOk(x)?"✅ متحدث":"⚠️ "+(x.dashNote||"لسه مش متحدث"))}${row("المرحلة في الداشبورد",x.dashStage)}${row("تاريخ الـ CRM في الداشبورد",x.dashCrmDate)}${row("ملف الداشبورد",x.dashFile)}</dl>`;
+  if(x.dashLink) h+=`<a class="btn pri" href="${esc(x.dashLink)}" target="_blank" rel="noopener">↗ افتح الداشبورد</a>`;
+  h+=`<button class="btn" id="closeM">قفل</button>`;
+  $("#menuSheet").innerHTML=h; $("#menu").classList.remove("hide");
+});
+
 /* ---------- assistant chat ---------- */
 let asks=[], askUnsub=null;
 const SUGG=["آخر مبنى اتبعت للـ CRM إيه؟","إيه اللي اترفع على الفولدر النهارده؟","كام مبنى خلص مرحلة العزل؟","فين آخر تقرير Insulation Monitoring؟"];
@@ -494,7 +562,7 @@ async function boot(){
   fb.auth().onAuthStateChanged(u=>{
     unsub.forEach(f=>f()); unsub=[]; me=u;
     if(!u){ showGate(true); return; }
-    showGate(false); listen(); registerPush();
+    showGate(false); listen(); registerPush(); listenCRM();
   });
 }
 function listen(){
@@ -528,6 +596,7 @@ function demo(){
   me={uid:"demo",email:"kareem@example.com"};
   cfg={owner:"demo",ownerEmail:"kareem@example.com",emails:["kareem@example.com","eng.ahmed@example.com"],folderName:"Cali Coast · QA-QC"};
   status={lastRun:Date.now()-3*6e4,ok:true};
+  if(window.QM_CRM){ crm=window.QM_CRM.map((x,i)=>({...x,id:"c"+i})); renderCRM(); }
   events=window.QM_DEMO.map((e,i)=>({...e,id:e.id||"d"+i})); seen=Date.now()-50*6e4; renderAll();
 }
 if("serviceWorker" in navigator&&!window.QM_DEMO) navigator.serviceWorker.register("sw.js").catch(()=>{});
