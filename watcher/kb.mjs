@@ -146,9 +146,9 @@ export function makeKB({ db, admin, zget, API, pathOf }) {
         .filter(n => /^gemini/.test(n) && !/embed|image|imagen|tts|live|audio|vision|aqa|robotics|computer|preview-\d\d-\d\d|exp/.test(n));
     } catch {}
     const ver = n => parseFloat((/gemini-([\d.]+)/.exec(n) || [0, 0])[1]) || 0;
-    const rank = n => (/flash/.test(n) && !/lite/.test(n) ? 0 : /hydrogen|neon/.test(n) ? 1 : /lite/.test(n) ? 2 : /pro/.test(n) ? 4 : 3);
+    const rank = n => (/flash-lite|lite/.test(n) ? 0 : /flash/.test(n) ? 1 : /hydrogen|neon/.test(n) ? 2 : /pro/.test(n) ? 4 : 3);
     names.sort((a, b) => rank(a) - rank(b) || ver(b) - ver(a) || a.length - b.length);
-    const good = (await db.collection("private").doc("gemini").get().catch(() => null))?.get?.("good") || "";   // last model that answered
+    const good = "";   // speed first: always start from the fastest model
     geminiModels = [...new Set([fixed, good, ...names, "gemini-flash-latest", "gemini-flash-lite-latest", "gemini-2.5-flash-lite"].filter(Boolean))].slice(0, 14);
     console.log("gemini models to try:", geminiModels.join(", "));
     return geminiModels;

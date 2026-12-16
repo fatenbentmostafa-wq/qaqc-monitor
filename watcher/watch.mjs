@@ -251,12 +251,20 @@ async function main() {
   globalThis.KB = makeKB({ db, admin, zget, API, pathOf });
   globalThis.CRM = makeCRM({ db, admin, zget, notify: m => pushMsgs(m) });
   let want = true, lastScan = 0, lastReq = start, wantAsk = true;
-  const unsubAsk = db.collection("ask").where("status", "==", "new").onSnapshot(q => { if (!q.empty) wantAsk = true; }, e => console.log("ask listen failed:", e.message));
+  let answering = false;
+  const answerNow = async () => {
+    if (answering) { wantAsk = true; return; }
+    answering = true; wantAsk = false;
+    try { await KB.answerPending(snapMem || {}); } catch (e) { console.log("answers failed:", e.message); }
+    answering = false;
+    if (wantAsk) answerNow();
+  };
+  const unsubAsk = db.collection("ask").where("status", "==", "new").onSnapshot(q => { if (!q.empty) answerNow(); }, e => console.log("ask listen failed:", e.message));
   const unsub = db.collection("tokens").where("refreshAt", ">", admin.firestore.Timestamp.fromMillis(start)).onSnapshot(q => {
     for (const d of q.docs) { const t = d.get("refreshAt")?.toMillis?.() || 0; if (t > lastReq) { lastReq = t; want = true; console.log("refresh asked"); } }
   }, e => console.log("listen failed:", e.message));
   while (Date.now() < end) {
-    if (wantAsk && snapMem) { wantAsk = false; try { await KB.answerPending(snapMem); } catch (e) { console.log("answers failed:", e.message); } }
+    if (wantAsk && !answering) answerNow();
     if (want || Date.now() - lastScan >= SCAN_EVERY * 60000) {
       want = false;
       if (Date.now() - tokAt > 45 * 60000) { tok = await zohoToken(); tokAt = Date.now(); }
