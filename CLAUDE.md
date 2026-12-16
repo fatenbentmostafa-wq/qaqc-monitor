@@ -60,7 +60,7 @@ A **read-only notification app**. It watches one Zoho WorkDrive folder and every
   - It reads Zoho Mail (`https://mail.zoho.com/api`; scopes `ZohoMail.accounts.READ,ZohoMail.messages.READ` added to the same Self Client grant) and searches for subject «Units Submitted to CRM». Subjects live in `SUBJECTS`; Handover is still to be added once Kareem sends that subject.
   - `parse()` reads «Zone: 3A - 1 / Building : 448 / Total 14 units» and ignores the quoted older replies.
   - Each building becomes a `crm/{msgId}_{B448}` doc `{building, zone, units, from, at, resent, dash: ok|missing|old|none, dashNote, dashStage, dashCrmDate, dashFile, dashLink}`.
-  - `dash` comes from the newest `QA-QC_Dashboard_*.xlsx`, sheet «QC Summary» (columns QC Stage, QC Email to CRM Date). Entries that aren't ok are re-checked every scan.
+  - `dash` comes from the newest `QA-QC_Dashboard_*.xlsx`, sheet «QC Summary» (columns QC Stage, QC Email to CRM Date). Entries that aren't ok are re-checked every scan. **ok = the dashboard shows the building as sent** (stage mentions CRM/Handover/Ready, or a CRM date exists). Kareem said the date doesn't have to match the e-mail.
   - It sends a push notification for new entries. Already-processed message ids are kept in `private/crm.done`.
   - In the app, the «📧 وحدات الـ CRM» tab (`#views`, `setView`, `renderCRM`) shows a badge with the count not yet in the dashboard. Rules: members read `crm`.
 - Snapshot: `private/snap` + `private/snap_N` chunks. The first run only saves the snapshot.

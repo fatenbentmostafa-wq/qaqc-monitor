@@ -94,11 +94,9 @@ export function makeCRM({ db, admin, zget, notify }) {
     const row = dash.rows[entry.building];
     const base = { dashFile: dash.file, dashLink: dash.link, dashDate: dash.date };
     if (!row) return { ...base, dash: "missing", dashNote: "المبنى مش موجود في آخر داشبورد" };
-    const crmD = dmy(row.crmDate), mailDay = entry.at - (entry.at % 864e5);
-    const sentInDash = /crm|handover|ready/i.test(row.stage) || !!crmD;
-    const fresh = !crmD || crmD >= mailDay - 2 * 864e5 || !entry.resent;    // a re-submission needs the newer date
-    if (sentInDash && fresh) return { ...base, dash: "ok", dashStage: row.stage, dashCrmDate: row.crmDate || "", dashNote: "متحدث في الداشبورد" };
-    if (sentInDash) return { ...base, dash: "old", dashStage: row.stage, dashCrmDate: row.crmDate || "", dashNote: "الداشبورد فيه تاريخ أقدم من الإيميل" };
+    // Kareem: the date doesn't matter — it's enough that the dashboard shows the building as sent to CRM
+    const sentInDash = /crm|handover|ready/i.test(row.stage) || !!String(row.crmDate || "").trim();
+    if (sentInDash) return { ...base, dash: "ok", dashStage: row.stage, dashCrmDate: row.crmDate || "", dashNote: "متحدث في الداشبورد" };
     return { ...base, dash: "missing", dashStage: row.stage, dashCrmDate: row.crmDate || "", dashNote: "لسه مش متحدث على السيرفر" };
   }
 
