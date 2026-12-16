@@ -36,6 +36,7 @@ A **read-only notification app**. It watches one Zoho WorkDrive folder and every
   - The grant code comes from the Self Client «Generate Code» tab.
   - Scope: `WorkDrive.files.READ,WorkDrive.teamfolders.READ,WorkDrive.team.READ`.
   - It lives at most 10 min. The watcher exchanges it once and keeps the refresh token in Firestore `private/zoho`; no client rule allows reading it.
+- ✅ Connected Dec 16 2026. Root folder «QA-QC Monitoring Cali Coast», id `uqi2qb776201ebd324717b2f81b3003dceaf4` (same as its share-link id). The first scan saw 728 items in 113 API calls. Watch the Zoho API limits; a later optimization could skip subtrees whose folders didn't change.
 - Snapshot: `private/snap` + `private/snap_N` chunks. The first run only saves the snapshot.
 - Diff → events:
   - a new id → `add` (`created_by`)
