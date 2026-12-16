@@ -223,12 +223,14 @@ export function makeKB({ db, admin, zget, API, pathOf }) {
   // Claude first (key the owner saved in the app: tokens/{owner uid}.ai.claudeKey, or env ANTHROPIC_API_KEY);
   // if Claude fails (no key, credits finished, plan stopped…) → free Gemini, so the assistant never stops.
   let claudeKeyCache = null, claudeKeyAt = 0;
+  let ownerUid = "";
   async function claudeKey() {
     if (process.env.ANTHROPIC_API_KEY) return process.env.ANTHROPIC_API_KEY.trim();
     if (Date.now() - claudeKeyAt < 60000) return claudeKeyCache;
     claudeKeyAt = Date.now(); claudeKeyCache = "";
     try {
       const app = (await db.collection("config").doc("app").get()).data() || {};
+      ownerUid = app.owner || "";
       if (app.owner) { const t = (await db.collection("tokens").doc(app.owner).get()).data() || {}; if (t.ai && t.ai.on !== false && t.ai.claudeKey) claudeKeyCache = String(t.ai.claudeKey).trim(); }
     } catch {}
     return claudeKeyCache;
@@ -469,7 +471,10 @@ You think carefully about what the user really asks, use your tools to get facts
 
   async function leadAnswer(d, prev, activity) {
     const key = await claudeKey(); if (!key) throw new Error("no-claude-key");
-    if (/^sk-ant-oat/.test(key)) return leadAnswerSub(key, d, prev, activity);
+    if (/^sk-ant-oat/.test(key)) {
+      if (!ownerUid || d.uid !== ownerUid) throw new Error("no-claude-key");   // personal subscription: owner only; the team gets Gemini
+      return leadAnswerSub(key, d, prev, activity);
+    }
     const kb = await loadCache();
     const mem = await memories();
     const ctx = { kb, activity, used: new Set(), email: d.email, usedGemini: false, memChanged: false };
