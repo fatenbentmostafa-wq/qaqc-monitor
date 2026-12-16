@@ -163,29 +163,38 @@ async function notify(ev) {
   for (const i of bad) await toks[i].ref.delete().catch(() => {});
 }
 
-// who deleted it: a trashed item still answers GET /files/{id} (status 51) with who changed its status
-const BY_KEYS = ["status_change_by", "trashed_by", "deleted_by", "modified_by"];
-async function whoDeleted(tok, id) {
+// who deleted it: trashed items are listed in the team folder's trash; there `modified_by` is who trashed it
+// (GET /files/{id} answers 401 for trashed items). One trash listing per scan, cached by item id.
+let trashMap = null, libId = null;
+async function loadTrash(tok) {
+  if (trashMap) return trashMap;
+  trashMap = {};
   try {
-    const j = await zget(tok, `${API}/files/${id}`);
-    const a = j.data?.attributes || {};
-    if (!whoDeleted.logged) { whoDeleted.logged = 1; console.log("trashed item fields:", Object.keys(a).filter(k => /by|status|time_in/.test(k)).join(",")); }
-    for (const k of BY_KEYS) if (a[k]) return { by: String(a[k]), at: +a.status_change_time_in_millisecond || 0 };
-  } catch (e) { console.log("who-deleted lookup failed:", e.message); }
-  return { by: "", at: 0 };
+    if (!libId) libId = (await zget(tok, `${API}/files/${ROOT}`)).data?.attributes?.library_id;
+    for (let off = 0; off < 1000; off += 50) {
+      const j = await zget(tok, `${API}/teamfolders/${libId}/trashedfiles?page%5Blimit%5D=50&page%5Boffset%5D=${off}`);
+      for (const d of j.data || []) { const a = d.attributes || {}; trashMap[d.id] = { by: a.modified_by || "", at: +a.status_change_time_in_millisecond || 0 }; }
+      if ((j.data || []).length < 50) break;
+    }
+  } catch (e) { console.log("trash lookup failed:", e.message); }
+  return trashMap;
 }
+async function whoDeleted(tok, id) { const m = await loadTrash(tok); return m[id] || { by: "", at: 0 }; }
 // fill in «who deleted» for recent delete events that don't have it yet
 async function backfillDeletes(tok) {
-  const q = await db.collection("events").where("type", "==", "del").where("by", "==", "").limit(15).get();
-  for (const d of q.docs) {
+  const docs = [];
+  for (const v of ["", "مش معروف"]) docs.push(...(await db.collection("events").where("type", "==", "del").where("by", "==", v).limit(15).get()).docs);
+  for (const d of docs) {
     const fid = d.get("fid"); if (!fid) continue;
     const w = await whoDeleted(tok, fid);
-    await d.ref.update({ by: w.by || "مش معروف", ...(w.at ? { at: admin.firestore.Timestamp.fromMillis(w.at) } : {}) });
+    if (w.by) await d.ref.update({ by: w.by, ...(w.at ? { at: admin.firestore.Timestamp.fromMillis(w.at) } : {}) });
+    else if (!d.get("by")) await d.ref.update({ by: "مش معروف" });
   }
 }
 
 let snapMem = null;   // last snapshot kept in memory between scans of this run
 async function scanOnce(tok) {
+  trashMap = null;
   const { rootName, items } = await listTree(tok);
   const old = snapMem || await loadSnap();
   const now = Date.now(), ev = [];
