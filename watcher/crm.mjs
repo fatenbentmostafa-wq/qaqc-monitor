@@ -9,6 +9,34 @@ const SUBJECTS = [
   { kind: "crm", re: /units\s+submitted\s+to\s+crm/i, search: "Units Submitted to CRM" },
 ];
 
+// WhatsApp to Kareem via CallMeBot (free, personal use: messages go to his own number).
+// Secrets WHATSAPP_PHONE (+20…) and CALLMEBOT_APIKEY — added by Kareem; never printed.
+async function whatsapp(text) {
+  const phone = (process.env.WHATSAPP_PHONE || "").trim(), key = (process.env.CALLMEBOT_APIKEY || "").trim();
+  if (!phone || !key) return false;
+  for (let i = 0; i < 3; i++) {
+    try {
+      const r = await fetch(`https://api.callmebot.com/whatsapp.php?phone=${encodeURIComponent(phone)}&text=${encodeURIComponent(text)}&apikey=${encodeURIComponent(key)}`);
+      const body = await r.text();
+      if (r.ok && !/error|invalid|not\s+allowed/i.test(body.slice(0, 300))) { console.log("whatsapp: sent"); return true; }
+      console.log("whatsapp: refused", r.status);
+    } catch (e) { console.log("whatsapp: failed", e.message); }
+    await new Promise(s => setTimeout(s, 8000));
+  }
+  return false;
+}
+function waText(list) {
+  const at = new Date(Math.max(...list.map(x => x.at)));
+  const when = at.toLocaleString("ar-EG", { timeZone: "Africa/Cairo", weekday: "long", day: "numeric", month: "numeric", hour: "numeric", minute: "2-digit" });
+  const line = x => `• *${x.building}*${x.zone ? " – Zone " + x.zone : ""}${x.units ? ` – ${x.units} وحدة` : x.groupUnits ? ` – ${x.groupUnits} وحدة مع بعض` : ""}  ${x.dash === "ok" ? "✅ متحدث في الداشبورد" : "⚠️ لسه مش متحدث على السيرفر"}`;
+  const crm = list.filter(x => x.kind !== "ho"), ho = list.filter(x => x.kind === "ho");
+  let t = `🔔 *في تحديث من م. لقمان* (${when})\n`;
+  if (crm.length) t += `\n🔍 *اتبعت لفحص الـ CRM:*\n${crm.map(line).join("\n")}\n`;
+  if (ho.length) t += `\n🔑 *جاهز للتسليم (Handover):*\n${ho.map(line).join("\n")}\n`;
+  t += list.some(x => x.dash !== "ok") ? "\n👉 *محتاجين نحدّث الداشبورد على السيرفر.*" : "\n👍 الداشبورد متحدث بالفعل.";
+  return t + "\n\n— QA-QC Monitor";
+}
+
 export function makeCRM({ db, admin, zget, notify }) {
   const col = db.collection("crm"), metaRef = db.collection("private").doc("crm");
 
@@ -200,6 +228,9 @@ export function makeCRM({ db, admin, zget, notify }) {
     await metaRef.set({ v: 6, done: [...done].slice(-500), at: Date.now() });
     if (fresh.length) { const c = k => fresh.filter(f => f.kind === k).length; console.log(`crm: new entries ${fresh.length} (crm ${c("crm")}, handover ${c("ho")}, in dashboard ${fresh.filter(f => f.dash === "ok").length})${quiet ? " — rebuild, no push" : ""}`); }
     if (fresh.length && !quiet) {
+      // one WhatsApp per Luqman e-mail
+      const byMail = {}; for (const f of fresh) (byMail[f.msgId] ||= []).push(f);
+      for (const list of Object.values(byMail)) await whatsapp(waText(list));
       const lines = fresh.slice(0, 4).map(f => `${f.kind === "ho" ? "🔑" : "🔍"} ${f.building}${f.units ? ` (${f.units} وحدة)` : ""} — ${f.dash === "ok" ? "✅ متحدث" : "⚠️ مش متحدث في الداشبورد"}`);
       const nHo = fresh.filter(f => f.kind === "ho").length, nCrm = fresh.length - nHo;
       const title = nHo && !nCrm ? `🔑 ${nHo === 1 ? "مبنى جاهز" : nHo + " مباني جاهزة"} للتسليم (Handover)` : nCrm && !nHo ? `📧 ${nCrm === 1 ? "مبنى اتبعت" : nCrm + " مباني اتبعتت"} للـ CRM` : `📧 ${nCrm} للـ CRM · 🔑 ${nHo} Handover`;
