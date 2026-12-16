@@ -33,27 +33,35 @@ export function makeCRM({ db, admin, zget, notify }) {
 
   // «Zone: 3A - 1 … Building : 448 Ready for inspection … Total 14 units» (several blocks per mail).
   // Only the new part of a reply: cut at the quoted older message.
+  // Lenient on purpose: «Building : 448», «Bldg 448», «B-448», «B448 & B449», «Buildings 448, 449 / 450», tables…
+  const HO = /hand\s*-?\s*(?:ing\s*)?over|\bh\s*\.?\s*o\b|ready\s+for\s+(?:delivery|hand)|تسليم|هاند/i;
+  const INSP = /inspect|crm\s*snag|ready\s+for\s+crm|submitted\s+to\s+crm|معاينة|فحص/i;
   function parse(text) {
-    const cut = text.search(/\n\s*(On .{5,80} wrote:|-{2,}\s*Original Message|From:\s.+\nSent:|---- On )/i);
+    const cut = text.search(/\n\s*(On .{2,160} wrote:|-{2,}\s*Original Message|From:\s.+\n\s*(Sent|Date):|---- On |\n-{4,}\s*\n?From:)/i);
     const body = cut > 0 ? text.slice(0, cut) : text;
-    const out = [];
-    let zone = "";
     const lines = body.split("\n").map(l => l.trim()).filter(Boolean);
+    const mailHO = HO.test(body), mailINSP = INSP.test(body);
+    const out = [];
+    let zone = "", section = "";
     for (let i = 0; i < lines.length; i++) {
       const l = lines[i];
-      const z = /zone\s*[:\-]?\s*([0-9]{1,2}\s*[A-Z]\s*-\s*\d)/i.exec(l);
-      if (z) zone = z[1].replace(/\s+/g, "").toUpperCase();
-      const re = /building(?:s)?\s*(?:no\.?)?\s*[:\-]?\s*((?:B?\d{3}\s*(?:[,&/]|and|\s)\s*)*B?\d{3})/gi;
+      const z = /zone\s*[:\-]?\s*([0-9]{1,2}\s*[A-Z]\s*-?\s*\d)/i.exec(l);
+      if (z) zone = z[1].replace(/\s+/g, "").toUpperCase().replace(/^(\d+[A-Z])(\d)$/, "$1-$2");
+      // a heading like «Ready for Handover:» / «Ready for inspection:» applies to the lines under it
+      if (HO.test(l) && !/\d{3}/.test(l)) section = "ho";
+      else if (INSP.test(l) && !/\d{3}/.test(l)) section = "crm";
+      const nums = [];
+      const re1 = /\b(?:b(?:ui)?ld(?:in)?g?s?|b)\s*\.?\s*(?:no\.?|number|#)?\s*[:\-#]?\s*((?:\d{3}\s*(?:[,&/+]|and|-(?=\s*b?\d{3})|\s)\s*b?\s*-?\s*)*\d{3})\b/gi;
       let m;
-      while ((m = re.exec(l))) {
-        const nums = m[1].match(/\d{3}/g) || [];
-        let units = null;
-        for (let k = i; k < Math.min(lines.length, i + 4); k++) { const t = /total\s*:?\s*(\d{1,4})\s*units?/i.exec(lines[k]); if (t) { units = +t[1]; break; } }
-        // «Ready for inspection» → CRM, «Ready for handover» → Handover (look at this line and the next two, then the whole mail)
-        const near = lines.slice(i, i + 3).join(" ");
-        const kind = /hand\s*-?\s*over/i.test(near) ? "ho" : /inspection|crm/i.test(near) ? "crm" : (/hand\s*-?\s*over/i.test(body) && !/inspection/i.test(body) ? "ho" : "crm");
-        for (const n of nums) out.push({ building: "B" + n, zone, kind, units: nums.length === 1 ? units : null, note: /re-?\s*submit/i.test(l) ? "Re-submitted" : "" });
-      }
+      while ((m = re1.exec(l))) for (const n of m[1].match(/\d{3}/g) || []) nums.push(n);
+      if (!nums.length && /^\W*\d{3}\W*$/.test(l) && /zone|building|bldg/i.test(lines.slice(Math.max(0, i - 3), i).join(" "))) nums.push(l.match(/\d{3}/)[0]); // a table cell with just «448»
+      if (!nums.length) continue;
+      let units = null;
+      for (let k = i; k < Math.min(lines.length, i + 4); k++) { const t = /(?:total\s*:?\s*)?(\d{1,4})\s*units?\b/i.exec(lines[k]); if (t && (k === i ? /units?/i.test(l) : true)) { units = +t[1]; break; } }
+      const near = lines.slice(i, i + 3).join(" ");
+      const kind = HO.test(l) ? "ho" : INSP.test(l) ? "crm" : section ? section : HO.test(near) ? "ho" : INSP.test(near) ? "crm" : mailHO && !mailINSP ? "ho" : "crm";
+      const uniq = [...new Set(nums)];
+      for (const n of uniq) out.push({ building: "B" + n, zone, kind, units: uniq.length === 1 ? units : null, note: /re-?\s*submit/i.test(l) ? "Re-submitted" : "" });
     }
     const seen = new Set();
     return out.filter(x => !seen.has(x.building + x.kind) && seen.add(x.building + x.kind));
@@ -113,10 +121,10 @@ export function makeCRM({ db, admin, zget, notify }) {
     catch (e) { if (/401|403|INVALID_OAUTHSCOPE|scope/i.test(e.message)) { console.log("crm: mail not connected yet"); return; } throw e; }
     let meta = (await metaRef.get()).data() || {};
     let quiet = false;
-    if (meta.v !== 2) {   // v2: CRM + Handover per building → rebuild once, without push spam
+    if (meta.v !== 3) {   // v3: lenient parser (CRM + Handover) → rebuild once, without push spam
       const old = await col.get();
       for (let i = 0; i < old.docs.length; i += 400) { const b = db.batch(); old.docs.slice(i, i + 400).forEach(d => b.delete(d.ref)); await b.commit(); }
-      meta = {}; quiet = true; console.log("crm: rebuilding list (v2)");
+      meta = {}; quiet = true; console.log("crm: rebuilding list (v3)");
     }
     const done = new Set(meta.done || []);
     const found = [];
@@ -155,7 +163,7 @@ export function makeCRM({ db, admin, zget, notify }) {
         if (st.dash !== e.dash || st.dashFile !== e.dashFile) await d.ref.update({ ...st, checkedAt: admin.firestore.FieldValue.serverTimestamp() });
       }
     }
-    await metaRef.set({ v: 2, done: [...done].slice(-500), at: Date.now() });
+    await metaRef.set({ v: 3, done: [...done].slice(-500), at: Date.now() });
     if (fresh.length) { const c = k => fresh.filter(f => f.kind === k).length; console.log(`crm: new entries ${fresh.length} (crm ${c("crm")}, handover ${c("ho")}, in dashboard ${fresh.filter(f => f.dash === "ok").length})${quiet ? " — rebuild, no push" : ""}`); }
     if (fresh.length && !quiet) {
       const lines = fresh.slice(0, 4).map(f => `${f.kind === "ho" ? "🔑" : "🔍"} ${f.building}${f.units ? ` (${f.units} وحدة)` : ""} — ${f.dash === "ok" ? "✅ متحدث" : "⚠️ مش متحدث في الداشبورد"}`);
