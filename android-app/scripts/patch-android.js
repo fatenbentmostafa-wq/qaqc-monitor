@@ -8,7 +8,7 @@ const must = (ok, msg) => { if (!ok) { console.error("PATCH FAILED: " + msg); pr
 
 // 1) permissions: notifications only
 let man = read("app/src/main/AndroidManifest.xml");
-const perms = ["android.permission.POST_NOTIFICATIONS"];
+const perms = ["android.permission.POST_NOTIFICATIONS", "android.permission.RECORD_AUDIO", "android.permission.MODIFY_AUDIO_SETTINGS"];
 for (const p of perms) if (!man.includes(p))
   man = man.replace("</manifest>", `    <uses-permission android:name="${p}" />\n</manifest>`);
 if (!man.includes("default_notification_icon"))

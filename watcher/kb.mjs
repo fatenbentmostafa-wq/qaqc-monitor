@@ -165,6 +165,26 @@ export function makeKB({ db, admin, zget, API, pathOf }) {
     throw new Error("Gemini busy (free limit) — try again in a minute");
   }
 
+  // voice question → text (Gemini understands audio)
+  async function transcribe(b64, mime) {
+    const key = process.env.GEMINI_API_KEY;
+    if (!key) throw new Error("no-voice-key");
+    const model = await pickGemini(key);
+    const body = { contents: [{ role: "user", parts: [
+      { inlineData: { mimeType: mime || "audio/webm", data: b64 } },
+      { text: "اكتب الكلام اللي في التسجيل ده بالظبط زي ما اتقال (غالبًا عامية مصرية ومصطلحات هندسية/QA-QC بالإنجليزي). اكتب النص بس من غير أي تعليق." } ] }],
+      generationConfig: { maxOutputTokens: 400, temperature: 0 } };
+    for (let i = 0; i < 3; i++) {
+      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, { method: "POST",
+        headers: { "x-goog-api-key": key, "content-type": "application/json" }, body: JSON.stringify(body) });
+      const j = await r.json().catch(() => ({}));
+      if (r.status === 429 || r.status >= 500) { await new Promise(s => setTimeout(s, 6000 * (i + 1))); continue; }
+      if (!r.ok) throw new Error("Gemini audio " + r.status + ": " + (j.error?.message || "").slice(0, 150));
+      return (j.candidates?.[0]?.content?.parts || []).map(p => p.text || "").join("").trim();
+    }
+    throw new Error("Gemini busy");
+  }
+
   async function askClaude(system, messages) {
     const gk = process.env.GEMINI_API_KEY;
     if (gk) return askGemini(gk, system, messages);
@@ -195,6 +215,19 @@ Rules:
   async function answerOne(doc, items, activity) {
     const d = doc.data();
     await doc.ref.update({ status: "working" });
+    if (d.audio) {
+      try {
+        const text = await transcribe(d.audio, d.mime);
+        if (!text) throw new Error("empty transcript");
+        d.q = text;
+        await doc.ref.update({ q: "🎤 " + text, audio: admin.firestore.FieldValue.delete() });
+      } catch (e) {
+        console.log("transcribe failed:", e.message);
+        const msg = e.message === "no-voice-key" ? "الأسئلة بالصوت محتاجة مفتاح Gemini (GEMINI_API_KEY)." : "معرفتش أسمع التسجيل كويس — جرّب تاني أو اكتب السؤال.";
+        await doc.ref.update({ status: "error", a: msg, audio: admin.firestore.FieldValue.delete() });
+        return;
+      }
+    }
     const t0 = Date.now();
     try {
       const kb = await loadCache();

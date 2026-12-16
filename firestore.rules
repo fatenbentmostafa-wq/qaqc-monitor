@@ -26,7 +26,8 @@ service cloud.firestore {
     match /ask/{id} {
       allow create: if member() && request.resource.data.uid == request.auth.uid
         && request.resource.data.status == 'new'
-        && request.resource.data.q is string && request.resource.data.q.size() > 0 && request.resource.data.q.size() < 2000;
+        && request.resource.data.q is string && request.resource.data.q.size() > 0 && request.resource.data.q.size() < 2000
+        && (!('audio' in request.resource.data) || (request.resource.data.audio is string && request.resource.data.audio.size() < 900000));
       allow read, delete: if member() && resource.data.uid == request.auth.uid;
     }
     // each person keeps their own phone's notification token

@@ -51,6 +51,10 @@ A **read-only notification app**. It watches one Zoho WorkDrive folder and every
   - The app writes `ask/{id}` = `{uid,email,q,status:"new",at}`. The watcher listens to `status=="new"` and answers with **Google Gemini, free tier** (secret `GEMINI_API_KEY` from aistudio.google.com, added by Kareem; the newest `gemini-X-flash` is picked from the live model list, overridable with `GEMINI_MODEL`). Free-tier content may be used by Google to improve its products (Kareem was told). If he ever adds `ANTHROPIC_API_KEY` and no Gemini key, it uses Claude (`QA_MODEL`).
   - Retrieval is keyword-scored chunks (Arabic normalized) plus recent activity plus a newest-files catalog, along with the user's last 3 Q&As.
   - Answers go to `{status:"done", a, src:[{n,l}]}`.
+  - **🎤 Voice**:
+    - In a browser with SpeechRecognition (Chrome, not the APK), speech is dictated into the box (ar-EG) and sent when it ends.
+    - Otherwise (the APK), MediaRecorder (≤90 s, ≤650 KB) is stored as base64 `audio`+`mime` on the `ask` doc. The watcher's `transcribe()` turns it into text with Gemini, sets `q` = «🎤 …» and deletes `audio`.
+    - The APK needs the `RECORD_AUDIO` permission (in `patch-android.js`).
   - Rules: each person creates, reads and deletes only their own `ask` docs.
 - Snapshot: `private/snap` + `private/snap_N` chunks. The first run only saves the snapshot.
 - Diff → events:
