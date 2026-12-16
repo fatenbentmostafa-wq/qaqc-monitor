@@ -262,8 +262,11 @@ export function makeKB({ db, admin, zget, API, pathOf }) {
     }
     if (!pcm) { console.log("tts failed:", err); return fail(err); }
     const rate = +(/rate=(\d+)/.exec(pcm.mime) || [0, 24000])[1];
+    // the model sometimes leaves a crackle at the very end: cut 0.12 s, fade out, drop trailing silence/noise
+    const dur = pcm.b.length / 2 / rate, end = Math.max(0.3, dur - 0.12);
+    const af = `atrim=0:${end.toFixed(2)},afade=t=out:st=${Math.max(0, end - 0.25).toFixed(2)}:d=0.25,areverse,silenceremove=start_periods=1:start_threshold=-50dB,areverse`;
     const mp3 = await new Promise(resolve => {
-      const p = spawn(FFMPEG, ["-hide_banner", "-loglevel", "error", "-f", "s16le", "-ar", String(rate), "-ac", "1", "-i", "pipe:0", "-c:a", "libmp3lame", "-b:a", "40k", "-f", "mp3", "pipe:1"]);
+      const p = spawn(FFMPEG, ["-hide_banner", "-loglevel", "error", "-f", "s16le", "-ar", String(rate), "-ac", "1", "-i", "pipe:0", "-af", af, "-c:a", "libmp3lame", "-b:a", "40k", "-f", "mp3", "pipe:1"]);
       const out = []; p.stdout.on("data", c => out.push(c)); p.on("error", () => resolve(null)); p.on("close", c => resolve(c === 0 ? Buffer.concat(out) : null));
       p.stdin.end(pcm.b);
     });
@@ -521,7 +524,7 @@ You think carefully about what the user really asks, use your tools to get facts
     const convo = prev.map(p => `User: ${p.q}\nYou: ${p.a || "…"}`).join("\n\n");
     const prompt = (convo ? `Earlier in this conversation:\n${convo}\n\n` : "") + `User's new message:\n${d.q}\n\n(Quick first look — best matching file excerpts:)\n${first.context || "(none)"}`;
     const allowed = TOOLS.map(t => "mcp__qa__" + t.name).join(",");
-    const args = ["-p", "--output-format", "stream-json", "--verbose", "--model", process.env.QA_SUB_MODEL || "sonnet", "--max-turns", "10",
+    const args = ["-p", "--output-format", "stream-json", "--verbose", "--model", process.env.QA_SUB_MODEL || "haiku", "--max-turns", "8",
       "--append-system-prompt", system, "--mcp-config", join(dir, "mcp.json"), "--strict-mcp-config",
       "--allowedTools", allowed, "--disallowedTools", "Bash,Edit,Write,MultiEdit,Read,Glob,Grep,WebFetch,WebSearch,Task,NotebookEdit,TodoWrite"];
     const t0 = Date.now();
