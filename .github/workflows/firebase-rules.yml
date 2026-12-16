@@ -1,0 +1,65 @@
+name: Publish Firestore rules
+
+# Publishes firestore.rules to the qaqc-monitor Firebase project whenever it changes on main.
+# Needs the repo secret FIREBASE_SERVICE_ACCOUNT (the service-account JSON, added by Kareem himself (role: Firebase Rules Admin)).
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "firestore.rules"
+      - "firebase.json"
+      - ".github/workflows/firebase-rules.yml"
+
+concurrency:
+  group: firestore-rules
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Publish rules
+        env:
+          SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          if [ -z "$SA" ]; then
+            echo "::error::Secret FIREBASE_SERVICE_ACCOUNT is missing — add it in Settings → Secrets and variables → Actions."
+            exit 1
+          fi
+          umask 077
+          printf '%s' "$SA" > "$RUNNER_TEMP/sa.json"
+          # repair what phones often change when copying (curly quotes, real line breaks inside strings, invisible chars) — never prints the key
+          python3 - "$RUNNER_TEMP/sa.json" <<'PYFIX'
+          import json, sys
+          p = sys.argv[1]
+          t = open(p, encoding="utf-8", errors="replace").read()
+          fixes = []
+          for a, b in (("\ufeff", ""), ("\u200b", ""), ("\u200e", ""), ("\u200f", ""), ("\u00a0", " "),
+                       ("\u201c", '"'), ("\u201d", '"'), ("\u2018", "'"), ("\u2019", "'")):
+              if a in t:
+                  t = t.replace(a, b); fixes.append(repr(a))
+          t = t.strip()
+          if not t.startswith("{"):
+              i = t.find("{"); t = t[i:] if i >= 0 else t; fixes.append("leading text")
+          if not t.endswith("}"):
+              j = t.rfind("}"); t = t[:j + 1] if j >= 0 else t; fixes.append("trailing text")
+          try:
+              d = json.loads(t)
+          except Exception:
+              d = json.loads(t, strict=False); fixes.append("raw line breaks")
+          k = d.get("private_key", "")
+          if "BEGIN PRIVATE KEY" in k and "\n" not in k:
+              k = k.replace(" ", "\n").replace("-----BEGIN\nPRIVATE\nKEY-----", "-----BEGIN PRIVATE KEY-----").replace("-----END\nPRIVATE\nKEY-----", "-----END PRIVATE KEY-----")
+              d["private_key"] = k; fixes.append("key line breaks")
+          open(p, "w", encoding="utf-8").write(json.dumps(d))
+          print("fixes:", fixes or "none", "| type:", d.get("type"), "| project:", d.get("project_id"),
+                "| key lines:", d.get("private_key", "").count("\n"), "| email domain:", str(d.get("client_email", "")).split("@")[-1])
+          PYFIX
+          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json"
+          npx --yes firebase-tools@13 deploy --only firestore:rules --project qaqc-monitor --non-interactive
+          rm -f "$RUNNER_TEMP/sa.json"

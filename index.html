@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0B1220">
+<title>QA-QC Monitor</title>
+<link rel="manifest" href="manifest.webmanifest">
+<style>
+:root{
+  --bg:#0B1220; --card:#121B2E; --card2:#17223A; --line:#22304D; --text:#E8EEF9; --mute:#8C9AB5;
+  --acc:#F5B841; --acc2:#3FA7F5; --add:#34D399; --edit:#60A5FA; --del:#F87171; --move:#C084FC;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--text);font-family:"Cairo","Segoe UI",Tahoma,system-ui,sans-serif;font-size:15px}
+button{font:inherit;color:inherit;cursor:pointer}
+.hide{display:none!important}
+/* top bar */
+.top{position:sticky;top:0;z-index:5;background:linear-gradient(180deg,#0B1220 80%,#0B122000);padding:calc(env(safe-area-inset-top) + 12px) 16px 8px}
+.brand{display:flex;align-items:center;gap:10px}
+.logo{width:38px;height:38px;border-radius:11px;background:linear-gradient(135deg,var(--acc),#E08A1E);display:grid;place-items:center;color:#1A1200;font-weight:800;font-size:13px;letter-spacing:.5px}
+.brand h1{margin:0;font-size:18px;font-weight:800;letter-spacing:.3px}
+.brand small{display:block;color:var(--mute);font-size:12px;font-weight:400}
+.brand .sp{flex:1}
+.icon-btn{position:relative;width:40px;height:40px;border-radius:12px;border:1px solid var(--line);background:var(--card);display:grid;place-items:center;font-size:18px}
+.badge{position:absolute;top:-5px;left:-5px;min-width:20px;height:20px;padding:0 5px;border-radius:10px;background:var(--del);color:#fff;font-size:11px;font-weight:700;display:grid;place-items:center}
+.status{margin-top:10px;display:flex;align-items:center;gap:8px;color:var(--mute);font-size:12.5px}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--add);box-shadow:0 0 0 4px #34D39922}
+.dot.old{background:var(--acc);box-shadow:0 0 0 4px #F5B84122}
+.dot.off{background:var(--del);box-shadow:0 0 0 4px #F8717122}
+/* stats */
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;padding:6px 16px 4px}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 6px;text-align:center}
+.stat b{display:block;font-size:20px;font-weight:800}
+.stat span{font-size:11.5px;color:var(--mute)}
+.stat.add b{color:var(--add)} .stat.edit b{color:var(--edit)} .stat.del b{color:var(--del)} .stat.move b{color:var(--move)}
+/* filters */
+.filters{padding:10px 16px 4px;display:flex;flex-direction:column;gap:8px}
+.chips{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none}
+.chips::-webkit-scrollbar{display:none}
+.chip{flex:none;padding:7px 13px;border-radius:999px;border:1px solid var(--line);background:var(--card);font-size:13px;color:var(--mute)}
+.chip.on{background:var(--acc);border-color:var(--acc);color:#1A1200;font-weight:700}
+.row2{display:flex;gap:8px}
+.inp{flex:1;min-width:0;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px;color:var(--text);font:inherit;font-size:14px;outline:none}
+.inp:focus{border-color:var(--acc2)}
+select.inp{appearance:none;background-image:linear-gradient(45deg,transparent 50%,var(--mute) 50%),linear-gradient(135deg,var(--mute) 50%,transparent 50%);background-position:14px 50%,19px 50%;background-size:5px 5px;background-repeat:no-repeat;padding-left:30px}
+/* feed */
+.feed{padding:4px 16px calc(env(safe-area-inset-bottom) + 30px)}
+.day{margin:16px 2px 8px;font-size:12.5px;color:var(--mute);font-weight:700;display:flex;align-items:center;gap:8px}
+.day:after{content:"";flex:1;height:1px;background:var(--line)}
+.ev{display:flex;gap:12px;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px;margin-bottom:8px;position:relative}
+.ev.new{border-color:#F5B84166;background:linear-gradient(90deg,var(--card),#1C2230)}
+.ev.new:before{content:"";position:absolute;top:14px;right:-1px;width:3px;height:22px;border-radius:3px 0 0 3px;background:var(--acc)}
+.ev .ic{flex:none;width:40px;height:40px;border-radius:12px;display:grid;place-items:center;font-size:18px}
+.t-add .ic{background:#34D3991A} .t-edit .ic{background:#60A5FA1A} .t-del .ic{background:#F871711A} .t-move .ic{background:#C084FC1A}
+.ev .bd{flex:1;min-width:0}
+.ev .nm{font-weight:700;font-size:14.5px;word-break:break-word;direction:ltr;text-align:right}
+.ev .what{font-size:12.5px;font-weight:700;margin-bottom:2px}
+.t-add .what{color:var(--add)} .t-edit .what{color:var(--edit)} .t-del .what{color:var(--del)} .t-move .what{color:var(--move)}
+.ev .path{margin-top:4px;font-size:12px;color:var(--mute);direction:ltr;text-align:right;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ev .meta{margin-top:6px;display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px;color:var(--mute)}
+.ev .meta b{color:var(--text);font-weight:600}
+.ev .open{flex:none;align-self:center;width:34px;height:34px;border-radius:10px;border:1px solid var(--line);background:var(--card2);display:grid;place-items:center;text-decoration:none;color:var(--acc2);font-size:15px}
+.empty{text-align:center;color:var(--mute);padding:50px 20px}
+.empty .big{font-size:40px;margin-bottom:8px}
+.more{display:block;margin:12px auto;padding:9px 18px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--mute)}
+/* sheets */
+.sheet-bg{position:fixed;inset:0;background:#0008;z-index:20;display:flex;align-items:flex-end}
+.sheet{width:100%;max-height:85vh;overflow:auto;background:var(--card);border-radius:22px 22px 0 0;border-top:1px solid var(--line);padding:18px 16px calc(env(safe-area-inset-bottom) + 18px)}
+.sheet h3{margin:0 0 4px;font-size:17px}
+.sheet p.sub{margin:0 0 14px;color:var(--mute);font-size:13px}
+.btn{display:block;width:100%;padding:12px;border-radius:13px;border:1px solid var(--line);background:var(--card2);font-weight:700;margin-top:8px}
+.btn.pri{background:var(--acc);border-color:var(--acc);color:#1A1200}
+.btn.danger{color:var(--del)}
+.user{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)}
+.user .em{flex:1;direction:ltr;text-align:right;font-size:13.5px;overflow:hidden;text-overflow:ellipsis}
+.user .tag{font-size:11px;padding:3px 8px;border-radius:8px;background:var(--card2);color:var(--acc)}
+.user button{border:0;background:none;color:var(--del);font-size:13px}
+/* login */
+.gate{position:fixed;inset:0;z-index:30;background:radial-gradient(circle at 50% 0%,#1A2848,var(--bg) 60%);display:flex;flex-direction:column;justify-content:center;padding:30px 24px}
+.gate .logo{width:64px;height:64px;border-radius:18px;font-size:18px;margin:0 auto 14px}
+.gate h2{text-align:center;margin:0;font-size:22px}
+.gate p{text-align:center;color:var(--mute);margin:6px 0 24px;font-size:13.5px}
+.gate .inp{display:block;width:100%;margin-bottom:8px}
+.gate .msg{color:var(--del);text-align:center;font-size:13px;min-height:18px;margin-top:8px}
+.or{display:flex;align-items:center;gap:10px;color:var(--mute);font-size:12px;margin:14px 0 6px}
+.or:before,.or:after{content:"";flex:1;height:1px;background:var(--line)}
+.toast{position:fixed;bottom:calc(env(safe-area-inset-bottom) + 20px);left:50%;transform:translateX(-50%);background:#000c;color:#fff;padding:10px 16px;border-radius:12px;font-size:13px;z-index:40}
+</style>
+</head>
+<body>
+
+<!-- login -->
+<div class="gate hide" id="gate">
+  <div class="logo">QC</div>
+  <h2>QA-QC Monitor</h2>
+  <p>متابعة كل اللي بيتضاف ويتعدّل في فولدرات الجودة</p>
+  <button class="btn pri" id="gGoogle">الدخول بحساب Google</button>
+  <div class="or">أو</div>
+  <input class="inp" id="gUser" placeholder="اسم المستخدم أو الإيميل" autocomplete="username" dir="ltr">
+  <input class="inp" id="gPass" type="password" placeholder="كلمة السر" autocomplete="current-password" dir="ltr">
+  <button class="btn" id="gLogin">دخول</button>
+  <div class="msg" id="gMsg"></div>
+</div>
+
+<div id="app">
+  <div class="top">
+    <div class="brand">
+      <div class="logo">QC</div>
+      <div><h1>QA-QC Monitor</h1><small id="folderName">فولدر الجودة</small></div>
+      <div class="sp"></div>
+      <button class="icon-btn" id="readAll" title="علّم الكل مقروء">🔔<span class="badge hide" id="unread">0</span></button>
+      <button class="icon-btn" id="menuBtn" title="القايمة">☰</button>
+    </div>
+    <div class="status"><span class="dot" id="stDot"></span><span id="stTxt">بيحمّل…</span></div>
+  </div>
+
+  <div class="stats" id="stats"></div>
+
+  <div class="filters">
+    <div class="chips" id="typeChips"></div>
+    <div class="row2">
+      <input class="inp" id="q" placeholder="🔍 دوّر باسم ملف أو شخص" type="search">
+      <select class="inp" id="sub" style="flex:.8"></select>
+    </div>
+  </div>
+
+  <div class="feed" id="feed"></div>
+</div>
+
+<div class="sheet-bg hide" id="menu"><div class="sheet" id="menuSheet"></div></div>
+
+<script>
+"use strict";
+const FB_V="10.12.2";
+const OWNER_EMAIL="fatenbentmostafa@gmail.com";
+const firebaseConfig={
+  apiKey:"AIzaSyA7kAsHEB59bmOWiY-UgKUOvauNC5Dymvg",
+  authDomain:"qaqc-monitor.firebaseapp.com",
+  projectId:"qaqc-monitor",
+  storageBucket:"qaqc-monitor.firebasestorage.app",
+  messagingSenderId:"948826988173",
+  appId:"1:948826988173:web:6184fa09525fa45adeccc4"
+};
+const $=s=>document.querySelector(s);
+const esc=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+
+/* ---------- state ---------- */
+const TYPES={
+  add:{ic:"📄",fic:"📁",lbl:"اتضاف",chip:"إضافة"},
+  edit:{ic:"✏️",fic:"✏️",lbl:"اتعدّل",chip:"تعديل"},
+  del:{ic:"🗑️",fic:"🗑️",lbl:"اتمسح",chip:"مسح"},
+  move:{ic:"↔️",fic:"↔️",lbl:"اتنقل / اتغيّر اسمه",chip:"نقل"}
+};
+let events=[];          // [{id,type,kind,name,path,sub,by,byEmail,at(ms),size,link,from}]
+let cfg={};             // config/app: {owner, ownerEmail, emails[], folderName}
+let status={};          // config/status: {lastRun(ms), ok, error}
+let me=null, limitN=200;
+let filt={type:"all",sub:"",q:""};
+let seen=LS.get("qm-seen",0);  // last time this user marked all read (ms)
+
+/* ---------- helpers ---------- */
+const AR_D=["الأحد","الاتنين","التلات","الأربع","الخميس","الجمعة","السبت"];
+function dayLabel(ms){
+  const d=new Date(ms), t=new Date(); t.setHours(0,0,0,0);
+  const x=new Date(d); x.setHours(0,0,0,0);
+  const diff=Math.round((t-x)/864e5);
+  if(diff===0) return "النهارده";
+  if(diff===1) return "امبارح";
+  if(diff<7) return AR_D[d.getDay()];
+  return d.toLocaleDateString("ar-EG",{day:"numeric",month:"long",year:d.getFullYear()===t.getFullYear()?undefined:"numeric"});
+}
+const hm=ms=>new Date(ms).toLocaleTimeString("ar-EG",{hour:"numeric",minute:"2-digit"});
+function ago(ms){
+  const m=Math.round((Date.now()-ms)/6e4);
+  if(m<1) return "دلوقتي"; if(m<60) return `من ${m} دقيقة`;
+  const h=Math.round(m/60); if(h<24) return `من ${h} ساعة`;
+  return `من ${Math.round(h/24)} يوم`;
+}
+function size(b){ if(b==null||b==="") return ""; b=+b; if(b<1024) return b+" B"; if(b<1048576) return (b/1024).toFixed(0)+" KB"; return (b/1048576).toFixed(1)+" MB"; }
+function toast(t){const el=document.createElement("div");el.className="toast";el.textContent=t;document.body.appendChild(el);setTimeout(()=>el.remove(),2200)}
+
+/* ---------- render ---------- */
+function filtered(){
+  const q=filt.q.trim().toLowerCase();
+  return events.filter(e=>(filt.type==="all"||e.type===filt.type)
+    &&(!filt.sub||e.sub===filt.sub)
+    &&(!q||[e.name,e.by,e.byEmail,e.path].join(" ").toLowerCase().includes(q)));
+}
+function renderStats(){
+  const t0=new Date(); t0.setHours(0,0,0,0);
+  const today=events.filter(e=>e.at>=t0.getTime());
+  const c=k=>today.filter(e=>e.type===k).length;
+  $("#stats").innerHTML=["add","edit","del","move"].map(k=>`<div class="stat ${k}"><b>${c(k)}</b><span>${TYPES[k].chip} النهارده</span></div>`).join("");
+}
+function renderChips(){
+  $("#typeChips").innerHTML=[["all","الكل"],...Object.entries(TYPES).map(([k,v])=>[k,v.chip])]
+    .map(([k,l])=>`<button class="chip${filt.type===k?" on":""}" data-t="${k}">${l}</button>`).join("");
+  const subs=[...new Set(events.map(e=>e.sub).filter(Boolean))].sort();
+  $("#sub").innerHTML=`<option value="">كل الفولدرات</option>`+subs.map(s=>`<option${s===filt.sub?" selected":""}>${esc(s)}</option>`).join("");
+}
+function renderFeed(){
+  const list=filtered();
+  const unread=events.filter(e=>e.at>seen).length;
+  $("#unread").textContent=unread>99?"99+":unread; $("#unread").classList.toggle("hide",!unread);
+  if(!list.length){
+    $("#feed").innerHTML=`<div class="empty"><div class="big">📭</div>${events.length?"مفيش حاجة بالفلتر ده":"لسه مفيش أي حركة متسجلة"}</div>`; return;
+  }
+  let html="", last="";
+  for(const e of list.slice(0,limitN)){
+    const dl=dayLabel(e.at); if(dl!==last){ html+=`<div class="day">${dl}</div>`; last=dl; }
+    const T=TYPES[e.type]||TYPES.edit, isF=e.kind==="folder";
+    html+=`<div class="ev t-${e.type}${e.at>seen?" new":""}">
+      <div class="ic">${e.type==="add"&&isF?T.fic:T.ic}</div>
+      <div class="bd">
+        <div class="what">${isF?"فولدر ":""}${T.lbl}</div>
+        <div class="nm">${esc(e.name)}</div>
+        <div class="path">📂 ${esc(e.type==="move"&&e.from?e.from+"  ←  "+e.path:e.path)}</div>
+        <div class="meta"><span>👤 <b>${esc(e.by||"—")}</b></span><span>🕒 ${hm(e.at)}</span>${size(e.size)?`<span>💾 ${size(e.size)}</span>`:""}</div>
+      </div>
+      ${e.link&&e.type!=="del"?`<a class="open" href="${esc(e.link)}" target="_blank" rel="noopener" title="افتح في WorkDrive">↗</a>`:""}
+    </div>`;
+  }
+  if(list.length>limitN) html+=`<button class="more" id="more">اعرض أكتر (${list.length-limitN})</button>`;
+  $("#feed").innerHTML=html;
+}
+function renderStatus(){
+  const d=$("#stDot"), t=$("#stTxt");
+  if(!status.lastRun){ d.className="dot old"; t.textContent="المراقبة لسه مشتغلتش"; return; }
+  const m=(Date.now()-status.lastRun)/6e4;
+  d.className="dot"+(status.ok===false?" off":m>30?" old":"");
+  t.textContent=status.ok===false?`آخر فحص فشل ${ago(status.lastRun)}`:`آخر فحص للفولدر ${ago(status.lastRun)}`;
+  if(cfg.folderName) $("#folderName").textContent=cfg.folderName;
+}
+function renderAll(){ renderStats(); renderChips(); renderFeed(); renderStatus(); }
+
+/* ---------- events ---------- */
+$("#typeChips").addEventListener("click",e=>{const b=e.target.closest("[data-t]"); if(!b) return; filt.type=b.dataset.t; limitN=200; renderChips(); renderFeed();});
+$("#sub").addEventListener("change",e=>{filt.sub=e.target.value; limitN=200; renderFeed();});
+$("#q").addEventListener("input",e=>{filt.q=e.target.value; renderFeed();});
+$("#feed").addEventListener("click",e=>{ if(e.target.id==="more"){ limitN+=200; renderFeed(); } });
+$("#readAll").addEventListener("click",()=>{ seen=Date.now(); LS.set("qm-seen",seen); renderFeed(); toast("اتعلّم الكل مقروء ✓"); });
+setInterval(renderStatus,60000);
+
+/* ---------- menu / admin ---------- */
+const isOwner=()=>me&&cfg&&(cfg.owner===me.uid||(cfg.ownerEmail||"").toLowerCase()===(me.email||"").toLowerCase());
+function openMenu(){
+  const em=(me&&me.email)||"";
+  let h=`<h3>القايمة</h3><p class="sub" dir="ltr" style="text-align:right">${esc(em)}</p>`;
+  if(isOwner()){
+    const list=(cfg.emails||[]);
+    h+=`<h3 style="margin-top:8px">الناس اللي بتستخدم البرنامج</h3><p class="sub">بيشوفوا السجل بس — مش بيقدروا يعدّلوا حاجة</p>`;
+    h+=list.map(x=>`<div class="user"><span class="em">${esc(x)}</span>${x.toLowerCase()===(cfg.ownerEmail||"").toLowerCase()?'<span class="tag">الأدمن</span>':`<button data-rm="${esc(x)}">شيل</button>`}</div>`).join("");
+    h+=`<div class="row2" style="margin-top:12px"><input class="inp" id="newEm" placeholder="إيميل الشخص" dir="ltr" type="email"></div><button class="btn pri" id="addEm">➕ ضيف</button>`;
+  }
+  h+=`<button class="btn danger" id="logout">تسجيل خروج</button><button class="btn" id="closeM">قفل</button>`;
+  $("#menuSheet").innerHTML=h; $("#menu").classList.remove("hide");
+}
+$("#menuBtn").addEventListener("click",openMenu);
+$("#menu").addEventListener("click",async e=>{
+  if(e.target.id==="menu"||e.target.id==="closeM") return $("#menu").classList.add("hide");
+  if(e.target.id==="logout"){ await fb.auth().signOut(); return location.reload(); }
+  if(e.target.id==="addEm"){
+    const v=$("#newEm").value.trim().toLowerCase(); if(!/^\S+@\S+\.\S+$/.test(v)) return toast("اكتب إيميل صح");
+    await cfgRef.update({emails:fb.firestore.FieldValue.arrayUnion(v)}); toast("اتضاف ✓"); return;
+  }
+  const rm=e.target.dataset&&e.target.dataset.rm;
+  if(rm){ await cfgRef.update({emails:fb.firestore.FieldValue.arrayRemove(rm)}); toast("اتشال ✓"); }
+});
+
+/* ---------- Firebase ---------- */
+let fb=null, db=null, cfgRef=null, unsub=[];
+function loadScript(src){return new Promise((res,rej)=>{const s=document.createElement("script");s.src=src;s.onload=res;s.onerror=rej;document.head.appendChild(s);});}
+function showGate(on,msg){ $("#gate").classList.toggle("hide",!on); $("#gMsg").textContent=msg||""; }
+async function boot(){
+  if(window.QM_DEMO) return demo();
+  try{ for(const m of ["app","auth","firestore"]) await loadScript(`https://www.gstatic.com/firebasejs/${FB_V}/firebase-${m}-compat.js`); }
+  catch(e){ $("#stTxt").textContent="مفيش نت — افتح تاني لما النت يرجع"; $("#stDot").className="dot off"; return; }
+  fb=window.firebase; fb.initializeApp(firebaseConfig); db=fb.firestore();
+  cfgRef=db.collection("config").doc("app");
+  fb.auth().getRedirectResult().catch(e=>showGate(true,"الدخول بجوجل فشل: "+(e.code||"")));
+  fb.auth().onAuthStateChanged(u=>{
+    unsub.forEach(f=>f()); unsub=[]; me=u;
+    if(!u){ showGate(true); return; }
+    showGate(false); listen();
+  });
+}
+function listen(){
+  unsub.push(cfgRef.onSnapshot(s=>{
+    cfg=s.data()||{};
+    // first sign-in of the owner: create the app settings with him as admin
+    if(!s.exists&&(me.email||"").toLowerCase()===OWNER_EMAIL) cfgRef.set({owner:me.uid,ownerEmail:OWNER_EMAIL,emails:[OWNER_EMAIL],folderName:"QA-QC"}).catch(()=>{});
+    renderStatus();
+  },err=>{
+    if(err.code==="permission-denied") showGate(true,"الحساب ده مش متضاف للبرنامج — كلّم الأدمن");
+  }));
+  unsub.push(db.collection("config").doc("status").onSnapshot(s=>{ status=s.data()||{}; if(status.lastRun&&status.lastRun.toMillis) status.lastRun=status.lastRun.toMillis(); renderStatus(); },()=>{}));
+  unsub.push(db.collection("events").orderBy("at","desc").limit(1000).onSnapshot(s=>{
+    events=s.docs.map(d=>{const x=d.data(); return {...x,id:d.id,at:x.at&&x.at.toMillis?x.at.toMillis():+x.at};});
+    if(!seen&&events.length){ seen=events[0].at; LS.set("qm-seen",seen); } // first open: nothing is "new"
+    renderAll();
+  },err=>{ if(err.code==="permission-denied") showGate(true,"الحساب ده مش متضاف للبرنامج — كلّم الأدمن"); }));
+}
+$("#gGoogle").addEventListener("click",()=>{
+  const p=new fb.auth.GoogleAuthProvider();
+  fb.auth().signInWithPopup(p).catch(e=>{ if(/popup/.test(e.code||"")) return fb.auth().signInWithRedirect(p); showGate(true,"الدخول فشل: "+(e.code||"")); });
+});
+$("#gLogin").addEventListener("click",()=>{
+  let u=$("#gUser").value.trim().toLowerCase(), p=$("#gPass").value;
+  if(!u||!p) return showGate(true,"اكتب الاسم وكلمة السر");
+  if(!u.includes("@")) u=u+"@qaqc-monitor.firebaseapp.com";
+  fb.auth().signInWithEmailAndPassword(u,p).catch(()=>showGate(true,"الاسم أو كلمة السر غلط"));
+});
+
+/* ---------- demo (preview only) ---------- */
+function demo(){
+  me={uid:"demo",email:"kareem@example.com"};
+  cfg={owner:"demo",ownerEmail:"kareem@example.com",emails:["kareem@example.com","eng.ahmed@example.com"],folderName:"Cali Coast · QA-QC"};
+  status={lastRun:Date.now()-3*6e4,ok:true};
+  events=window.QM_DEMO; seen=Date.now()-50*6e4; renderAll();
+}
+if("serviceWorker" in navigator&&!window.QM_DEMO) navigator.serviceWorker.register("sw.js").catch(()=>{});
+boot();
+</script>
+</body>
+</html>

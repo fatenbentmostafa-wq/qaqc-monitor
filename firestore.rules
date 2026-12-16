@@ -1,0 +1,30 @@
+rules_version = '2';
+// QA-QC Monitor — read-only app. Events and status are written only by the GitHub watcher (admin SDK).
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function me() { return request.auth.token.email.lower(); }
+    function signedIn() {
+      return request.auth != null && (request.auth.token.email_verified == true
+        || request.auth.token.email.matches('.*@qaqc-monitor[.]firebaseapp[.]com$'));
+    }
+    function isOwner() { return signedIn() && me() == 'fatenbentmostafa@gmail.com'; }
+    function app() { return get(/databases/$(database)/documents/config/app).data; }
+    function member() { return isOwner() || (signedIn() && me() in app().emails); }
+
+    match /config/app {
+      allow read: if member();
+      allow create: if isOwner() && request.resource.data.ownerEmail == me();
+      allow update: if isOwner() && request.resource.data.ownerEmail == resource.data.ownerEmail;
+    }
+    match /config/status {
+      allow read: if member();
+    }
+    match /events/{id} {
+      allow read: if member();
+    }
+    // each person keeps their own phone's notification token
+    match /tokens/{uid} {
+      allow read, write: if member() && request.auth.uid == uid;
+    }
+  }
+}

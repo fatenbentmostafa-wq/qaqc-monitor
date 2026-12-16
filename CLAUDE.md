@@ -1,0 +1,44 @@
+# QA-QC Monitor — instructions for Claude
+
+The owner is Kareem («الحج»), `fatenbentmostafa@gmail.com`. Reply in **Egyptian Arabic**, short and friendly. He works **from his phone**, so there is no laptop: you do the whole cycle yourself (edit → test → push → verify). We build this **step by step** («شويه بشويه»): start small, then improve.
+
+## What this app is
+A **read-only notification app**. It watches one Zoho WorkDrive folder and everything inside it (subfolders too). Every change becomes an event: added, edited, deleted, or moved/renamed. Each event records the file name, path, who did it, the time, and the size. The event shows in the app and is pushed as a notification to everyone the admin added. Nobody can change anything from the app.
+
+## Repo files
+- `index.html`: the whole app. Single file, RTL Arabic, dark navy + amber theme. Firebase Auth + Firestore (project `qaqc-monitor`).
+- `sw.js`: service worker. **Bump `const VERSION = "vNN"` on every deploy**, or phones keep the old cached copy.
+- `firestore.rules`: server rules. Pushing a change publishes it automatically via `.github/workflows/firebase-rules.yml`. That needs the secret `FIREBASE_SERVICE_ACCOUNT` (role **Firebase Rules Admin**), which Kareem adds himself; never ask for or handle any key. Until the secret exists, he pastes the rules into the console by hand.
+- `manifest.webmanifest`, `icon-*.png`: the PWA bits.
+
+## Data (Firestore)
+- `config/app`: `{owner, ownerEmail, emails[], folderName}`. The owner's first sign-in creates this doc. Only the admin manages `emails` (menu ☰ → the people list).
+- `config/status`: `{lastRun (timestamp), ok, error}`, written by the watcher. The app shows «آخر فحص…».
+- `events/{id}`: one doc per change, written **only by the watcher** (admin SDK; the rules allow nobody else to write).
+  - Fields: `{type: add|edit|del|move, kind: file|folder, name, path, from (move only), sub (top-level subfolder, for the filter), by, byEmail, at (timestamp), size, link}`.
+- `tokens/{uid}`: each person's phone push token (for later).
+- Rules: members (the owner, or anyone in `config/app.emails`) read; nobody writes events or status from the app. Username accounts use `<name>@qaqc-monitor.firebaseapp.com`.
+
+## Plan (step by step)
+1. ✅ App UI with demo data. Rules written.
+2. Push to GitHub, then GitHub Pages: `https://fatenbentmostafa-wq.github.io/qaqc-monitor/`. Kareem enables Pages himself: Settings → Pages → Deploy from branch `main` `/ (root)`.
+3. **Watcher**: a scheduled GitHub Action, every 5 min (often delayed to 10–15 min).
+   - It calls the Zoho WorkDrive API with secrets `ZOHO_CLIENT_ID`, `ZOHO_CLIENT_SECRET`, `ZOHO_REFRESH_TOKEN`, and `WORKDRIVE_FOLDER_ID`.
+   - It compares the folder with the last snapshot and writes `events`, then updates `config/status`.
+   - It uses the secret `FIREBASE_DATA_SA`: a service-account key with the Cloud Datastore User role, plus Firebase Cloud Messaging for push.
+   - The repo stays public so Actions minutes are free. No data or keys go in the repo.
+4. **Push notifications** with the app closed: a Capacitor Android shell, the same way as `masareef/android-app` (`server.url` points to the Pages URL), plus FCM.
+
+## How to deploy
+- Commit and push to `main` with `git -c push.negotiate=true push origin HEAD:main`. End commit messages with the attribution lines the session gives you.
+- Verify with `gh api repos/fatenbentmostafa-wq/qaqc-monitor/commits/<sha>/check-runs`.
+
+## How to test
+- Serve the folder with `python3 -m http.server`.
+- Open it with Playwright at 390px wide.
+- Set `window.QM_DEMO = [events…]` (an init script) to get demo mode without Firebase.
+- For UI changes, show Kareem a real screenshot.
+
+## Hard rules
+- Never type passwords, keys or tokens, and never create accounts or projects for him. He does that himself; you only tell him the secret name and the role it needs.
+- Don't control his computer.
