@@ -339,6 +339,7 @@ export function makeKB({ db, admin, zget, API, pathOf }) {
   }
   async function speak(doc) {
     let d = doc.data(); const key = process.env.GEMINI_API_KEY;
+    if (d.ttsLocal) return;   // v47: a live call on the phone speaks with the phone's own voice — instant, no server voice needed
     if (d.sayEarly && !d.say0) for (let i = 0; i < 40 && d.sayEarly && !d.say0; i++) { await new Promise(r => setTimeout(r, 250)); d = (await doc.ref.get()).data() || {}; }
     const fail = why => doc.ref.update({ tts: "fail", ttsErr: String(why).slice(0, 120) }).catch(() => {});
     if (!key) return fail("no Gemini key");
@@ -776,14 +777,19 @@ You think carefully about what the user really asks, use your tools to get facts
       (convo ? `Earlier in this conversation:\n${convo}\n\n` : "") + (d.call ? "[LIVE VOICE CALL: your answer will be spoken. Reply like a phone call: 1–3 short natural sentences, no lists, no bold, no «المصدر:» line.]\n" : "") + `User's new message:\n${d.q}\n\n(Quick first look — best matching file excerpts:)\n${first.context || "(none)"}`;
     const t0 = Date.now();
     let early = null;
-    w.onText = d.call && d._ref && d.to !== "team" ? t => {
+    let liveAt = 0, liveLen = 0, prevT = 0;
+    w.onText = d.call && d._ref && d.ttsLocal ? t => {   // v47: the phone speaks with its own voice → just stream the text, sentence by sentence
+      if (t.length < prevT) liveLen = 0; prevT = t.length;   // a new message after a tool call starts from zero
+      const cut = Math.max(t.lastIndexOf("."), t.lastIndexOf("!"), t.lastIndexOf("؟"), t.lastIndexOf("?"), t.lastIndexOf("\n"), t.lastIndexOf("،"));
+      if (cut + 1 > liveLen && (Date.now() - liveAt > 250 || liveLen === 0)) { liveLen = cut + 1; liveAt = Date.now(); d._ref.update({ live: t.slice(0, cut + 1) }).catch(() => {}); }
+    } : d.call && d._ref && d.to !== "team" ? t => {
       if (early) return;
       const s0 = t.trimStart(); let m = /^([\s\S]{20,240}?[.!؟?…\n])\s/.exec(s0);
       if (!m && s0.length > 150) { const c = s0.slice(0, 150), k = Math.max(c.lastIndexOf("،"), c.lastIndexOf(","), c.lastIndexOf(" ")); if (k > 40) m = [0, c.slice(0, k)]; }
       if (m) { early = m[1].trim(); speakEarly(d._ref, early); }
     } : null;
     w.onTool = () => {
-      if (d.call && early) return;   // she already started talking
+      if (d.call && (early || d.ttsLocal)) return;   // she already started talking / the phone speaks the text itself
       if (d._ref) d._ref.update({ interim: INTERIM_TXT, ...(interimMp3 ? { interimSay: interimMp3 } : {}) }).catch(() => {});
     };
     let res;
