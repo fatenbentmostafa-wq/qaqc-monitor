@@ -279,7 +279,7 @@ export function makeKB({ db, admin, zget, API, pathOf }) {
   const VOICES = { hayam: process.env.QA_VOICE || "Sulafat", memory: "Kore", watcher: "Charon", designer: "Orus", researcher: "Puck", coach: "Fenrir" };
   async function ttsOne(key, text, voice) {
     let err = "";
-    for (const model of ttsModels) for (let t = 0; t < 3; t++) {
+    for (const model of ttsModels) for (let t = 0; t < 2; t++) {
       const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, { method: "POST",
         headers: { "x-goog-api-key": key, "content-type": "application/json" },
         body: JSON.stringify({ contents: [{ parts: [{ text }] }],   // the answer only — any instruction here gets read out loud
@@ -319,7 +319,7 @@ export function makeKB({ db, admin, zget, API, pathOf }) {
   async function speakModels(key) {
     try {
       const j = await (await fetch("https://generativelanguage.googleapis.com/v1beta/models?pageSize=300", { headers: { "x-goog-api-key": key } })).json();
-      ttsModels = (j.models || []).map(m => m.name.replace(/^models\//, "")).filter(n => /tts/.test(n)).sort((a, b) => (/flash/.test(b) - /flash/.test(a)) || b.localeCompare(a));
+      ttsModels = (j.models || []).map(m => m.name.replace(/^models\//, "")).filter(n => /tts/.test(n)).sort((a, b) => (/flash/.test(b) - /flash/.test(a)) || (/lite/.test(b) - /lite/.test(a)) || b.localeCompare(a));   // v48: flash-lite TTS first (fastest)
     } catch { ttsModels = []; }
     if (!ttsModels.length) ttsModels = ["gemini-2.5-flash-preview-tts"];
     console.log("tts models:", ttsModels.join(", "));
@@ -442,6 +442,15 @@ Rules:
 - Format for a phone screen: plain text, short lines, "- " for lists, **bold** only for the key value. No tables, no headings.
 - You are read-only: you can't change, send, or delete anything. Politely refuse anything that is not a question about this data.`;
 
+  // streams a reply into ask.live at sentence ends, so the phone can speak while it's still being written (v47/v48)
+  function liveWriter(ref) {
+    let at = 0, len = 0, prev = 0;
+    return t => {
+      if (t.length < prev) len = 0; prev = t.length;
+      const cut = Math.max(t.lastIndexOf("."), t.lastIndexOf("!"), t.lastIndexOf("؟"), t.lastIndexOf("?"), t.lastIndexOf("\n"), t.lastIndexOf("،"));
+      if (cut + 1 > len && (Date.now() - at > 250 || len === 0)) { len = cut + 1; at = Date.now(); ref.update({ live: t.slice(0, cut + 1) }).catch(() => {}); }
+    };
+  }
   async function answerOne(doc, items, activity) {
     const d = doc.data();
     await doc.ref.update({ status: "working" });
@@ -501,7 +510,7 @@ Rules:
         const prev = (await db.collection("ask").where("uid", "==", d.uid).select("q", "a", "status", "want", "to", "at", "crew", "replies", "probe").get()).docs.map(x => x.data())
           .filter(x => x.status === "done" && x.to === to && !x.crew && x.at && d.at && x.at.toMillis() < d.at.toMillis())
           .sort((a, b) => a.at.toMillis() - b.at.toMillis()).slice(-4);
-        const r = await crew.chat(to, d.q, prev, { call: !!d.call });
+        const r = await crew.chat(to, d.q, prev, { call: !!d.call, ref: doc.ref, onText: d.call && d.ttsLocal ? liveWriter(doc.ref) : null });
         await doc.ref.update({ status: "done", a: r.a, src: [], ms: Date.now() - t0, engine: r.engine, doneAt: admin.firestore.FieldValue.serverTimestamp() });
         console.log(`crew chat (${to}) answered in ${Date.now() - t0} ms`);
         if (to !== "memory") fileIt();
@@ -856,6 +865,45 @@ You think carefully about what the user really asks, use your tools to get facts
   // ===== 🧠 the crew (watcher / designer / coach) — each agent is one LLM call with its own role + the Coach's lessons =====
   async function ownerId() { await claudeKey(); if (!ownerUid) { try { ownerUid = ((await db.collection("config").doc("app").get()).data() || {}).owner || ""; } catch {} } return ownerUid; }
   // one-shot Claude Code call (owner's subscription), no tools
+  // ⚡ v48: warm Claude sessions for the crew (one per member / job), so a reply starts in ~1–2 s instead of ~5–10 s for a fresh process.
+  // Same subscription, no tools; restarted when its system prompt changes, after WARM_CREW_MAX messages or 15 min idle.
+  const crewPool = {}, WARM_CREW_MAX = 8;
+  function crewSpawn(key, token, system, model) {
+    const dir = mkdtempSync(join(tmpdir(), "qa-cw-"));
+    const p = spawn("claude", ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
+      "--model", model || "haiku", "--max-turns", "2", "--append-system-prompt", system, "--strict-mcp-config", "--mcp-config", JSON.stringify({ mcpServers: {} }),
+      "--disallowedTools", "Bash,Edit,Write,MultiEdit,Read,Glob,Grep,WebFetch,WebSearch,Task,NotebookEdit,TodoWrite"],
+      { cwd: dir, env: { ...process.env, CLAUDE_CODE_OAUTH_TOKEN: token, ANTHROPIC_API_KEY: "" } });
+    const e = { p, token, system, model, n: 0, last: Date.now(), buf: "", part: "", wait: null, onText: null, err: "", chain: Promise.resolve() };
+    p.stdout.on("data", c => {
+      e.buf += c; let i;
+      while ((i = e.buf.indexOf("\n")) >= 0) {
+        const l = e.buf.slice(0, i); e.buf = e.buf.slice(i + 1); let o; try { o = JSON.parse(l); } catch { continue; }
+        if (o.type === "stream_event") { const ev = o.event || {}; if (ev.type === "message_start") e.part = ""; else if (ev.type === "content_block_delta" && ev.delta?.type === "text_delta") { e.part += ev.delta.text; if (e.onText) e.onText(e.part); } continue; }
+        if (o.type === "result" && e.wait) { const w = e.wait; e.wait = null; w.ok(o); }
+      }
+    });
+    p.stderr.on("data", c => { e.err = (e.err + c).slice(-400); });
+    const dead = why => { if (crewPool[key] === e) delete crewPool[key]; if (e.wait) { const w = e.wait; e.wait = null; w.no(new Error(why)); } };
+    p.on("error", x => dead("crew warm: " + x.message)); p.on("close", c => dead("crew warm stopped (" + c + "): " + e.err.replace(/sk-ant-[\w-]+/g, "***").slice(0, 100)));
+    crewPool[key] = e; console.log("crew warm session started:", key);
+    return e;
+  }
+  async function warmAsk(key, system, prompt, model, onText) {
+    const token = await claudeKey(); if (!/^sk-ant-oat/.test(token)) throw new Error("no subscription token");
+    let e = crewPool[key];
+    if (!e || e.token !== token || e.system !== system || e.model !== (model || "haiku") || e.n >= WARM_CREW_MAX) { if (e) try { e.p.kill(); } catch {} e = crewSpawn(key, token, system, model || "haiku"); }
+    const run = () => new Promise((ok, no) => {
+      e.n++; e.last = Date.now(); e.part = ""; e.onText = onText || null;
+      const kill = setTimeout(() => { if (e.wait) { e.wait = null; try { e.p.kill(); } catch {} no(new Error("crew warm timeout")); } }, 120000);
+      e.wait = { ok: o => { clearTimeout(kill); e.onText = null; if (o.is_error || !o.result) no(new Error(String(o.result || o.subtype || "error").slice(0, 120))); else ok(String(o.result).trim()); },
+                 no: x => { clearTimeout(kill); e.onText = null; no(x); } };
+      e.p.stdin.write(JSON.stringify({ type: "user", message: { role: "user", content: prompt } }) + "\n");
+    });
+    const r = e.chain.then(run, run); e.chain = r.catch(() => {}); return r;
+  }
+  function crewWarmUp(key, system, model) { claudeKey().then(t => { if (/^sk-ant-oat/.test(t) && !crewPool[key]) crewSpawn(key, t, system, model || "haiku"); }).catch(() => {}); }
+  setInterval(() => { for (const [k, e] of Object.entries(crewPool)) if (!e.wait && Date.now() - e.last > 15 * 60000) { try { e.p.kill(); } catch {} delete crewPool[k]; } }, 60000).unref?.();
   function cliOnce(token, system, prompt, model, web) {
     return new Promise((resolve, reject) => {
       const dir = mkdtempSync(join(tmpdir(), "qa-crew-"));
@@ -918,13 +966,14 @@ Report in English, concise: 1) title + creator; 2) the main idea in 3–5 lines;
   }
   async function crewLLM(system, prompt, model, opts = {}) {
     const key = await claudeKey();
+    if (opts.warm && !opts.web && /^sk-ant-oat/.test(key)) { try { return await warmAsk(opts.warm, system, prompt, model, opts.onText); } catch (e) { console.log("crew warm failed → one-shot:", e.message.slice(0, 100)); } }
     if (/^sk-ant-oat/.test(key)) { try { return await cliOnce(key, system, prompt, model, !!opts.web); } catch (e) { console.log("crew: claude failed → gemini:", e.message.slice(0, 120)); } }
     else if (key && !opts.web) { try { return await askAnthropic(key, system, [{ role: "user", content: prompt }]); } catch (e) { console.log("crew: claude api failed → gemini:", e.message.slice(0, 120)); } }
     const gk = process.env.GEMINI_API_KEY; if (!gk) throw new Error("no AI key");
     if (opts.web) return await geminiSearch(gk, system, prompt);
     return await askGemini(gk, system, [{ role: "user", content: prompt }]);
   }
-  const crew = makeCrew({ db, admin, llm: crewLLM, watch: watchVideo, owner: ownerId, kbData: async q => retrieve(await loadCache(), q, 12000).context });
+  const crew = makeCrew({ db, admin, llm: crewLLM, warmUp: crewWarmUp, watch: watchVideo, owner: ownerId, kbData: async q => retrieve(await loadCache(), q, 12000).context });
 
   // 👩 Hayam's profile (photo, look, personality) + 🖼️ app icon from the phone (v42)
   async function geminiParts(parts) {

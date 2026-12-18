@@ -65,7 +65,7 @@ const cairoDay = (t = Date.now()) => new Date(t + 2 * 3600e3).toISOString().slic
 const cairoHour = (t = Date.now()) => new Date(t + 2 * 3600e3).getUTCHours() + new Date(t + 2 * 3600e3).getUTCMinutes() / 60;
 const fmt = t => new Date(t + 2 * 3600e3).toISOString().slice(0, 16).replace("T", " ");
 
-export function makeCrew({ db, admin, llm, watch, owner, kbData }) {
+export function makeCrew({ db, admin, llm, warmUp, watch, owner, kbData }) {
   const FV = admin.firestore.FieldValue;
   const logCol = db.collection("crewlog");
   let busy = {};
@@ -264,12 +264,12 @@ Return ONLY JSON: {"decisions": [{"i": 0, "ok": true, "for": ["hayam", ...], "wh
       const { brain, crew } = await state();
       await setCrew({ memory: { working: true, task: said } });
       const list = mems.filter(m => m.status !== "rejected").slice(-120).map(m => `${m.id} | for: ${m.for.join(",")} | ${cap(m.text, 250)}`).join("\n") || "(empty)";
-      const raw = await llm(agentSystem("memory", brain, crew), `## Kareem said\n${said}\n\n## Existing memory (id | for | text)\n${list}`, "haiku");
+      const raw = await llm(agentSystem("memory", brain, crew), `## Kareem said\n${said}\n\n## Existing memory (id | for | text)\n${list}`, "haiku", { warm: "memory" });
       const prop = JSON.parse((/\{[\s\S]*\}/.exec(raw) || ["{}"])[0]);
       const items = (Array.isArray(prop.items) ? prop.items : []).slice(0, 10);
       if (!items.length) { lastFiled = 0; const msg = prop.say || "مالقيتش حاجة واضحة أحفظها."; await setCrew({ memory: { working: false, text: msg, at: Date.now(), ok: true } }); return msg; }
       // Hayam approves before anything reaches anyone
-      const okRaw = await llm(HAYAM_OK + `\n\n## Brain profile\n${brainText(brain)}`, `## Kareem said\n${said}\n\n## Memory's proposals\n${items.map((x, i) => `${i}. ${x.action} ${x.id || ""} → for ${JSON.stringify(x.for || [])}: ${x.text || ""}${x.brain ? " (also brain field " + x.brain + ")" : ""}`).join("\n")}`, "haiku");
+      const okRaw = await llm(HAYAM_OK + `\n\n## Brain profile\n${brainText(brain)}`, `## Kareem said\n${said}\n\n## Memory's proposals\n${items.map((x, i) => `${i}. ${x.action} ${x.id || ""} → for ${JSON.stringify(x.for || [])}: ${x.text || ""}${x.brain ? " (also brain field " + x.brain + ")" : ""}`).join("\n")}`, "haiku", { warm: "hayam-ok" });
       const ok = JSON.parse((/\{[\s\S]*\}/.exec(okRaw) || ["{}"])[0]);
       const dec = {}; for (const d of (ok.decisions || [])) dec[d.i] = d;
       const AG = ["hayam", "watcher", "designer", "researcher", "coach", "memory", "all"];
@@ -364,6 +364,7 @@ Kareem is talking to you («${AGENTS[a].name}») directly, not through Hayam. An
   async function chat(a, q, prev, opts = {}) {
     if (!AGENTS[a] || a === "hayam") throw new Error("unknown agent");
     q = cap(q, 2000).trim();
+    if (a === "memory" && opts.call) { runMemory(q, "chat").then(m => opts.ref && opts.ref.update({ mem: cap(m, 300) })).catch(() => {}); return { a: "تمام، سجّلت كلامك، وهيام هتوافق على مين ياخده.", engine: "crew-memory" }; }
     if (a === "memory") return { a: await runMemory(q, "chat"), engine: "crew-memory" };
     if (a === "researcher" && /https?:\/\//.test(q) && !/(سعر|اشتري|أشتري|عرض|تقسيط|price|buy)/i.test(q)) {
       const r = startResearch(q, "video");
@@ -380,7 +381,7 @@ Kareem is talking to you («${AGENTS[a].name}») directly, not through Hayam. An
       (opts.group ? "[GROUP CHAT: Kareem wrote this to the whole crew (Hayam and the others are in the chat too); you were picked to answer the part that concerns you. Answer only your part, briefly.]\n" : "") +
       (opts.call ? "[LIVE VOICE CALL: your answer will be spoken. 1–3 short natural sentences, no lists.]\n" : "") + `## Kareem says\n${q}`;
     const t0 = Date.now();
-    let out = String(await llm(agentSystem(a, brain, crew) + CHAT_NOTE(a), user, a === "designer" ? "sonnet" : "haiku") || "").trim();
+    let out = String(await llm(agentSystem(a, brain, crew) + CHAT_NOTE(a), user, a === "designer" && !opts.call ? "sonnet" : "haiku", { warm: "chat-" + a + (a === "designer" && !opts.call ? "-s" : ""), onText: opts.onText }) || "").trim();
     let m;
     if ((m = /\[\[SEARCH:\s*([\s\S]*?)\]\]/.exec(out))) { startResearch(m[1], "search"); out = out.replace(m[0], "").trim() + "\n\n🔎 بدأت أدوّر — النتيجة هتوصلك هنا في رسالة جديدة خلال ٢–٥ دقايق."; }
     else if (/\[\[SKILLS\]\]/.test(out)) { startResearch("", "skills"); out = out.replace(/\[\[SKILLS\]\]/g, "").trim(); }
@@ -396,12 +397,15 @@ Kareem is talking to you («${AGENTS[a].name}») directly, not through Hayam. An
     designer: "المصمم — designing QC checklists, NCR/ITP forms, templates, dashboards",
     researcher: "الباحث — web search: buying, prices, offers, installments, reviews, new skills/tools, and video links Kareem sends to learn skills from",
     coach: "الكوتش — how the crew performs, training them, lessons, what skills are missing" };
+  const NAMES = { hayam: /هيام/, memory: /الذاكر[ةه]/, watcher: /المراقب/, designer: /المصمم/, researcher: /الباحث/, coach: /الكوتش/ };
   async function route(q, prev) {
+    const named = Object.keys(NAMES).filter(k => NAMES[k].test(q));   // called by name → no need to ask the router
+    if (named.length && !/(كلكم|يا جماعة|الكل)/.test(q)) return named.slice(0, 3);
     try {
       const raw = await llm(`You route a message in a GROUP CHAT between Eng. Kareem and his AI crew. Pick who must answer.
 Crew:\n${Object.entries(WHO).map(([k, v]) => `- ${k}: ${v}`).join("\n")}
 Rules: if he addresses someone by name (هيام، يا مصمم، الباحث، الكوتش، المراقب، الذاكرة, «يا جماعة/كلكم» = all relevant), they answer. Otherwise pick by topic: whoever the question or the information concerns. Usually ONE; at most 3 when the message really has several parts for different members. If unsure → hayam.
-Return ONLY JSON: {"to": ["designer"]}`, (prev && prev.length ? `Earlier in the group (for follow-ups):\n${prev.slice(-2).map(p => `Kareem: ${cap(p.q, 200)} → answered by: ${(p.replies || []).map(r => r.from).join(", ") || "hayam"}`).join("\n")}\n\n` : "") + `Kareem now says: ${cap(q, 1500)}`, "haiku");
+Return ONLY JSON: {"to": ["designer"]}`, (prev && prev.length ? `Earlier in the group (for follow-ups):\n${prev.slice(-2).map(p => `Kareem: ${cap(p.q, 200)} → answered by: ${(p.replies || []).map(r => r.from).join(", ") || "hayam"}`).join("\n")}\n\n` : "") + `Kareem now says: ${cap(q, 1500)}`, "haiku", { warm: "router" });
       const j = JSON.parse((/\{[\s\S]*\}/.exec(raw) || ["{}"])[0]);
       const to = [...new Set((j.to || []).filter(a => WHO[a]))].slice(0, 3);
       return to.length ? to : ["hayam"];
@@ -480,6 +484,7 @@ Return ONLY JSON: {"to": ["designer"]}`, (prev && prev.length ? `Earlier in the 
     else if (r.agent === "designer" && r.task) runDesigner(r.task);
     else if (r.agent === "memory" && r.task) runMemory(r.task, "app");
     else if (r.agent === "memory" && r.forget) { memCol.doc(String(r.forget)).delete().then(mirrorMems).catch(() => {}); }
+    else if (r.agent === "warm" && AGENTS[r.task]) { const { brain, crew } = await state(); warmUp && warmUp("chat-" + r.task, agentSystem(r.task, brain, crew) + CHAT_NOTE(r.task), "haiku"); }
     else if (r.agent === "skills") decideSkills(r.id, r.approve === "all" ? "all" : (r.approve || []), r.words || "", "app button");
     else if (r.agent === "researcher") startResearch(r.task || "", r.mode === "skills" ? "skills" : "search");
   }
