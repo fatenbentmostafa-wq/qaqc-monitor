@@ -11,8 +11,7 @@
     "@capacitor/core": "^8.0.0",
     "@capacitor/status-bar": "^8.0.0",
     "@capacitor-community/speech-recognition": "^8.0.0",
-    "@capacitor-community/text-to-speech": "^8.0.2",
-    "@capacitor/background-runner": "3.0.0"
+    "@capacitor-community/text-to-speech": "^8.0.2"
   },
   "devDependencies": {
     "@capacitor/cli": "^8.0.0"

@@ -363,25 +363,6 @@ async function main() {
     for (const d of q.docs) { const t = d.get("usageReq")?.toMillis?.() || 0; if (t > usageDone) { usageDone = t; KB.refreshUsage().catch(e => console.log("usage failed:", e.message)); } }
   }, e => console.log("usage listen failed:", e.message));
   // 🧠 crew buttons in the app (owner only): tokens/{owner}.crewReq = {agent, task, at}
-  // 📱 My Devices (v58): each of Kareem's phones/tablets reports its battery into tokens/{owner}.devices.{id} (in the background every ~15 min).
-  // When one is charging and reaches its limit (95%), push to his phone — once per charge (devAlert.{id}); the charging device rings itself locally.
-  try {
-    const ownerUid = ((await db.collection("config").doc("app").get()).data() || {}).owner;
-    if (ownerUid) db.collection("tokens").doc(ownerUid).onSnapshot(async d => {
-      const devs = d.get("devices") || {}, sent = d.get("devAlert") || {}, patch = {};
-      for (const [id, x] of Object.entries(devs)) {
-        if (!x || typeof x.level !== "number") continue;
-        const th = x.th || 95;
-        if ((!x.charging || x.level < th - 3) && sent[id]) patch[id] = false;
-        else if (x.charging && x.level >= th && !sent[id] && Date.now() - (x.at || 0) < 30 * 60000 && x.notify !== false) {
-          patch[id] = true;
-          if (d.get("tokenDevice") !== id && d.get("token")) await pushMsgs([{ title: `🔋 ${x.name || "جهازك"} وصل ${x.level}%`, body: "خلص شحن تقريبًا — تقدر تشيله من الشاحن" }], [d]).catch(e => console.log("device push failed:", e.message));
-          console.log("devices: battery alert sent");
-        }
-      }
-      if (Object.keys(patch).length) await d.ref.set({ devAlert: patch }, { merge: true }).catch(() => {});
-    }, e => console.log("devices listen failed:", e.message));
-  } catch (e) { console.log("devices setup failed:", e.message); }
   const unsubCrew = db.collection("tokens").where("crewReq.at", ">", admin.firestore.Timestamp.fromMillis(start - 60000)).onSnapshot(q => {
     for (const d of q.docs) KB.crew.onReq(d).catch(e => console.log("crew req failed:", e.message));
     for (const d of q.docs) KB.crew.personaReq(d).catch(e => console.log("persona req failed:", e.message));

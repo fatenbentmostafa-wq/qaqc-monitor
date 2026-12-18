@@ -54,11 +54,6 @@ if (!g.includes("signingConfigs")) {
   must(/release\s*\{\s*\n\s*minifyEnabled/.test(g) || /buildTypes\s*\{\s*\n\s*release\s*\{/.test(g), "release buildType not found");
   g = g.replace(/(buildTypes\s*\{\s*\n\s*release\s*\{)/, `$1\n            signingConfig signingConfigs.release`);
 }
-// 3b) Background Runner (📱 My Devices battery, v58) ships its JS engine as a local .aar
-if (!g.includes("background-runner/android/src/main/libs")) {
-  if (!/dirs\s+'\.\.\/capacitor-cordova-android-plugins\/src\/main\/libs',\s*'libs'/.test(g)) g += "\nrepositories {\n    flatDir { dirs '../../node_modules/@capacitor/background-runner/android/src/main/libs' }\n}\n";
-  else g = g.replace(/dirs\s+'\.\.\/capacitor-cordova-android-plugins\/src\/main\/libs',\s*'libs'/, "dirs '../capacitor-cordova-android-plugins/src/main/libs', 'libs', '../../node_modules/@capacitor/background-runner/android/src/main/libs'");
-}
 write("app/build.gradle", g);
 
 // 4) Firebase config

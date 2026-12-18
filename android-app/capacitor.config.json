@@ -28,14 +28,6 @@
     "SplashScreen": {
       "launchAutoHide": true,
       "backgroundColor": "#0B1220"
-    },
-    "BackgroundRunner": {
-      "label": "com.kareem.qaqcmonitor.battery",
-      "src": "runners/background.js",
-      "event": "checkIn",
-      "repeat": true,
-      "interval": 15,
-      "autoStart": true
     }
   }
 }
