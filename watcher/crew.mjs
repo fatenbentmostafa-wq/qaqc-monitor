@@ -273,7 +273,7 @@ Return ONLY JSON: {"decisions": [{"i": 0, "ok": true, "for": ["hayam", ...], "wh
       const ok = JSON.parse((/\{[\s\S]*\}/.exec(okRaw) || ["{}"])[0]);
       const dec = {}; for (const d of (ok.decisions || [])) dec[d.i] = d;
       const AG = ["hayam", "watcher", "designer", "researcher", "coach", "memory", "all"];
-      let done = 0;
+      let done = 0; const news = [];
       for (const [i, x] of items.entries()) {
         const d = dec[i] || { ok: true, for: x.for };
         const forList = [...new Set(["hayam", ...((d.for || x.for || []).filter(a => AG.includes(a)))])];
@@ -283,9 +283,13 @@ Return ONLY JSON: {"decisions": [{"i": 0, "ok": true, "for": ["hayam", ...], "wh
         if (x.action === "update" && x.id && mems.some(m => m.id === x.id)) await memCol.doc(String(x.id)).set({ ...base, status: "approved", at: FV.serverTimestamp() }, { merge: true });
         else await memCol.add({ ...base, status: "approved", at: FV.serverTimestamp() });
         if (x.brain && KEYS.includes(x.brain)) await updateBrain(x.brain, x.text, "append");
+        news.push(`- ${cap(x.text, 220)}${forList.length > 1 ? " ← " + forList.filter(a => a !== "hayam").map(a => AGENTS[a] ? AGENTS[a].name : a).join("، ") : ""}`);
         done++;
       }
       lastFiled = done;
+      // v50 (Kareem: «لما حاجة جديدة تتحفظ ابعتلي من نفسك»): the Memory tells him what's new — except when he was talking to her directly (her reply already says it)
+      if (news.length && by !== "chat") { const { uid, email } = await ownerInfo().catch(() => ({})); if (uid) await db.collection("ask").add({ uid, email, q: "🗂️ جديد في الذاكرة", want: "claude", to: "memory", crew: "memory", quiet: true, tts: "none",
+        status: "done", a: `اتحفظ عندي (وهيام وافقت):\n${news.join("\n")}`, src: [], engine: "crew-memory", at: FV.serverTimestamp(), doneAt: FV.serverTimestamp(), ms: 0 }).catch(() => {}); }
       const msg = cap(ok.say || prop.say || `اتحفظ ${done} حاجة ✓`, 400);
       await setCrew({ memory: { working: false, text: msg, task: said, at: Date.now(), ms: Date.now() - t0, ok: true } });
       await mirrorMems();
@@ -397,7 +401,7 @@ Kareem is talking to you («${AGENTS[a].name}») directly, not through Hayam. An
     designer: "المصمم — designing QC checklists, NCR/ITP forms, templates, dashboards",
     researcher: "الباحث — web search: buying, prices, offers, installments, reviews, new skills/tools, and video links Kareem sends to learn skills from",
     coach: "الكوتش — how the crew performs, training them, lessons, what skills are missing" };
-  const NAMES = { hayam: /هيام/, memory: /الذاكر[ةه]/, watcher: /المراقب/, designer: /المصمم/, researcher: /الباحث/, coach: /الكوتش/ };
+  const NAMES = { hayam: /هيام/, memory: /(يا |ال)ذاكر[ةه]/, watcher: /(يا |ال)مراقب/, designer: /(يا |ال)مصمم/, researcher: /(يا |ال)باحث/, coach: /(يا |ال)?كوتش/ };
   async function route(q, prev) {
     const named = Object.keys(NAMES).filter(k => NAMES[k].test(q));   // called by name → no need to ask the router
     if (named.length && !/(كلكم|يا جماعة|الكل)/.test(q)) return named.slice(0, 3);
