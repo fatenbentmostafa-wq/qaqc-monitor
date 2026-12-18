@@ -279,7 +279,7 @@ const firebaseConfig={
 };
 const $=s=>document.querySelector(s);
 const esc=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const APP_VER="v34";
+const APP_VER="v35";
 const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
 
 /* ---------- state ---------- */
@@ -400,7 +400,7 @@ $("#health").addEventListener("click",e=>{ const b=e.target.closest("[data-h]");
 addEventListener("online",renderHealth); addEventListener("offline",renderHealth); setInterval(renderHealth,30000);
 
 /* 📲 auto-update: when a new version is published, show a loading cover and reload by itself (no need to close the app) */
-const NEWS={"v34":["🔎 عضو جديد في الفريق: الباحث — قول لهيام «عايز أشتري…» أو «دوّريلي على…» وهو يدوّر على أرخص سعر وعروض وتقسيط وريفيوهات","النتيجة بتوصلك رسالة في الشات باللينكات، وهيام بتقرالك الخلاصة بصوتها","🧩 الباحث بيدوّر كل سبت على سكيلز جديدة ويديها للكوتش يعلّمها للفريق"],"v33":["🧠 هيام بقت العقل والمديرة، ومعاها فريق: 👁️ المراقب، 📐 المصمم، 🎓 الكوتش","القايمة ☰ ← «العقل والفريق»: اكتب فيها انت مين وشغلك ومشاريعك، وهيام والفريق يشتغلوا بيها","📐 المصمم بيعملك checklists وفورمات وتقارير للكواليتي — من الزرار أو قول لهيام","👁️ المراقب بيكتب تقرير كل يوم الصبح بالمشاكل وإزاي نظبطها","🎓 الكوتش بيراجع الفريق مرتين في الأسبوع ويعلّم كل واحد اللي ناقصه","🔎 الباحث: قول لهيام «عايز أشتري…» وهو يدوّر على أرخص سعر وتقسيط وريفيوهات، والنتيجة توصلك في الشات باللينكات وبالصوت","🧩 الباحث بيدوّر كل سبت على سكيلز جديدة ويديها للكوتش يعلّمها للفريق"],"v32":["📞 مكالمة لايف مع هيام: دوس 📞 في الشات واتكلم عادي، وهي ترد بصوتها وتسمعك تاني لوحدها","هيام بترد على الكلام العادي على طول، ولو السؤال محتاج ملفات بتقولك «ثانية يا بشمهندس، هشوف وأرجعلك»","المساعدة بقى اسمها هيام 👩 وبترد بصوت بنت","الأسئلة الجاهزة اتشالت من الشات","Claude بيرد أسرع، والصوت بيبدأ على طول من غير خروشة في الآخر","Claude بيرد أسرع، والصوت بيبدأ على طول من غير خروشة في الآخر","لو المايك مش شغال، البرنامج بيوريك تنزّل النسخة اللي فيها إذن المايك","كارت Claude فيه اسم الحساب والاستهلاك بيتحدث لوحده من حساب Claude","زرار الإرسال يمين والمايك شمال","Claude بيرد عليك بالصوت تلقائي 🔊","«🔄 حدّث دلوقتي» بقى بياخد ثواني","شريط فوق بيوضح مين متصل: النت، السيرفر، Zoho، Claude، Gemini","البرنامج بيتحدث لوحده من غير ما تقفله"]};
+const NEWS={"v35":["🗂️ عضو جديد: الذاكرة — قولها أي حاجة (أو لهيام «احفظي إن…») وهي تحفظها وتقترح مين في الفريق محتاجها","مفيش معلومة بتوصل لحد في الفريق غير لما هيام توافق","👩 هيام اتعلمت تقود الفريق: تفهم طلبك، توزّع الشغل، تراجع قبل ما يوصلك","🎓 الكوتش بقى يراجع الفريق كل يوم مرتين: ٧ الصبح و٧ بالليل"],"v34":["🔎 عضو جديد في الفريق: الباحث — قول لهيام «عايز أشتري…» أو «دوّريلي على…» وهو يدوّر على أرخص سعر وعروض وتقسيط وريفيوهات","النتيجة بتوصلك رسالة في الشات باللينكات، وهيام بتقرالك الخلاصة بصوتها","🧩 الباحث بيدوّر كل سبت على سكيلز جديدة ويديها للكوتش يعلّمها للفريق"],"v33":["🧠 هيام بقت العقل والمديرة، ومعاها فريق: 👁️ المراقب، 📐 المصمم، 🎓 الكوتش","القايمة ☰ ← «العقل والفريق»: اكتب فيها انت مين وشغلك ومشاريعك، وهيام والفريق يشتغلوا بيها","📐 المصمم بيعملك checklists وفورمات وتقارير للكواليتي — من الزرار أو قول لهيام","👁️ المراقب بيكتب تقرير كل يوم الصبح بالمشاكل وإزاي نظبطها","🎓 الكوتش بيراجع الفريق مرتين في الأسبوع ويعلّم كل واحد اللي ناقصه","🔎 الباحث: قول لهيام «عايز أشتري…» وهو يدوّر على أرخص سعر وتقسيط وريفيوهات، والنتيجة توصلك في الشات باللينكات وبالصوت","🧩 الباحث بيدوّر كل سبت على سكيلز جديدة ويديها للكوتش يعلّمها للفريق"],"v32":["📞 مكالمة لايف مع هيام: دوس 📞 في الشات واتكلم عادي، وهي ترد بصوتها وتسمعك تاني لوحدها","هيام بترد على الكلام العادي على طول، ولو السؤال محتاج ملفات بتقولك «ثانية يا بشمهندس، هشوف وأرجعلك»","المساعدة بقى اسمها هيام 👩 وبترد بصوت بنت","الأسئلة الجاهزة اتشالت من الشات","Claude بيرد أسرع، والصوت بيبدأ على طول من غير خروشة في الآخر","Claude بيرد أسرع، والصوت بيبدأ على طول من غير خروشة في الآخر","لو المايك مش شغال، البرنامج بيوريك تنزّل النسخة اللي فيها إذن المايك","كارت Claude فيه اسم الحساب والاستهلاك بيتحدث لوحده من حساب Claude","زرار الإرسال يمين والمايك شمال","Claude بيرد عليك بالصوت تلقائي 🔊","«🔄 حدّث دلوقتي» بقى بياخد ثواني","شريط فوق بيوضح مين متصل: النت، السيرفر، Zoho، Claude، Gemini","البرنامج بيتحدث لوحده من غير ما تقفله"]};
 let updBusy=false;
 async function checkUpdate(){
   if(updBusy||window.QM_DEMO||!navigator.onLine) return;
@@ -470,7 +470,7 @@ const isOwner=()=>me&&cfg&&(cfg.owner===me.uid||(cfg.ownerEmail||"").toLowerCase
 function openMenu(){
   const em=(me&&me.email)||"";
   let h=`<h3>القايمة</h3><p class="sub" dir="ltr" style="text-align:right">${esc(em)}</p>`;
-  if(isOwner()) h+=`<button class="crewTop" id="crewOpen"><span style="font-size:24px">🧠</span><span><b>العقل والفريق</b><small>هيام المديرة · 👁️ المراقب · 📐 المصمم · 🔎 الباحث · 🎓 الكوتش</small></span></button>`;
+  if(isOwner()) h+=`<button class="crewTop" id="crewOpen"><span style="font-size:24px">🧠</span><span><b>العقل والفريق</b><small>هيام المديرة · 🗂️ الذاكرة · 👁️ المراقب · 📐 المصمم · 🔎 الباحث · 🎓 الكوتش</small></span></button>`;
   if(isOwner()){
     const list=(cfg.emails||[]);
     h+=`<h3 style="margin-top:8px">الناس اللي بتستخدم البرنامج</h3><p class="sub">بيشوفوا السجل بس — مش بيقدروا يعدّلوا حاجة</p>`;
@@ -516,7 +516,7 @@ $("#menuBtn").addEventListener("click",openMenu);
 
 /* ---------- 🧠 the brain (Hayam) + her crew: المراقب / المصمم / الكوتش ---------- */
 const BRAIN_KEYS=[["hayam","👩 هيام مين؟ (شخصيتها وطريقة كلامها)","مثلاً: هيام 30 سنة من إمبابة، دمها خفيف وبتتكلم مصري…"],["kareem","🧔 أنا مين؟","اسمك، وظيفتك، بتحب الرد يكون إزاي…"],["work","🦺 شغلي في الكواليتي","مثلاً: QA/QC في مشروع Cali Coast، بتابع الاستلامات والـ CRM والداشبورد…"],["projects","🏗️ المشاريع الحالية","المشاريع والزونات والمقاولين اللي شغال معاهم"],["rules","📏 قواعد تمشي عليها","مثلاً: الأرقام دايماً من أحدث داشبورد، الرد قصير…"]];
-const CREW=[["watcher","👁️","المراقب","بيراقب السيرفر والفولدر، ويطلّع المشاكل وإزاي نظبطها — بيقرا بس ومبيغيّرش حاجة"],["designer","📐","المصمم","بيصمم لشغلك: checklists، فورمات NCR وتقارير، داشبوردات وإجراءات"],["researcher","🔎","الباحث","متخصص في البحث على النت: أرخص الأسعار والعروض والتقسيط والريفيوهات، وبيدوّر على سكيلز جديدة للفريق"],["coach","🎓","الكوتش","بيراقب أداء هيام والمراقب والمصمم والباحث، ويعلّم كل واحد اللي ناقصه"]];
+const CREW=[["memory","🗂️","الذاكرة","بتحفظ كل حاجة بتقولها، وبتقترح مين في الفريق محتاجها — ومبتوصّلهاش لحد غير لما هيام توافق"],["watcher","👁️","المراقب","بيراقب السيرفر والفولدر، ويطلّع المشاكل وإزاي نظبطها — بيقرا بس ومبيغيّرش حاجة"],["designer","📐","المصمم","بيصمم لشغلك: checklists، فورمات NCR وتقارير، داشبوردات وإجراءات"],["researcher","🔎","الباحث","متخصص في البحث على النت: أرخص الأسعار والعروض والتقسيط والريفيوهات، وبيدوّر على سكيلز جديدة للفريق"],["coach","🎓","الكوتش","بيراقب أداء هيام والذاكرة والمراقب والمصمم والباحث، ويعلّم كل واحد اللي ناقصه"]];
 const crewWait={};
 const cago=t=>{ if(!t) return ""; const m=Math.round((Date.now()-t)/60000); return m<1?"دلوقتي":m<60?`من ${m} دقيقة`:m<1440?`من ${Math.round(m/60)} ساعة`:`من ${Math.round(m/1440)} يوم`; };
 function crewHTML(){
@@ -527,19 +527,24 @@ function crewHTML(){
     let body="";
     if(k==="watcher"){ body=(x.text?`<div class="ct">${esc(x.text)}</div>`:`<p class="cs">بيكتب تقرير لوحده كل يوم الصبح، أو دوس تحت.</p>`)+`<button class="btn" data-crew="watcher"${wait?" disabled":""}>📋 تقرير جديد دلوقتي</button>`; }
     if(k==="designer"){ body=`<textarea class="inp" id="desTask" placeholder="عايز تصميم إيه؟ مثلاً: Checklist لاستلام أعمال اللياسة، أو فورمة NCR"></textarea><button class="btn pri" data-crew="designer"${wait?" disabled":""}>📐 صمّم</button>`+(x.text?`<details${x.at>(crewWait.designer||0)&&crewWait.designer?" open":""}><summary>آخر تصميم: ${esc(String(x.task||"").slice(0,60))}</summary><div class="ct">${esc(x.text)}</div><button class="btn" data-copy="designer">📋 انسخ التصميم</button></details>`:"")+`<p class="cs">أو قول لهيام في الشات/المكالمة: «خلي المصمم يعملي…»</p>`; }
+    if(k==="memory"){
+      const it=x.items||[], AGN={hayam:"👩",watcher:"👁️",designer:"📐",researcher:"🔎",coach:"🎓",all:"👥"};
+      const list=it.map(m=>`<div class="user" style="align-items:flex-start"><span style="flex:1;font-size:13px;line-height:1.6" dir="auto">${esc(m.t)}<br><span style="font-size:12px;color:var(--mute)">${(m.f||[]).map(a=>AGN[a]||a).join(" ")} ${m.s==="rejected"?"· ⛔ هيام ماوافقتش":"· ✅ هيام وافقت"}</span></span><button data-crew="memory" data-forget="${esc(m.id)}">انسى</button></div>`).join("");
+      body=`<textarea class="inp" id="memTask" placeholder="قول للذاكرة أي حاجة… مثلاً: ميزانيتي للساعة ١٥ ألف، أو: المقاول بتاع زون 3A اسمه…"></textarea><button class="btn pri" data-crew="memory"${wait?" disabled":""}>🗂️ احفظي</button>`+(x.text?`<div class="ct">${esc(x.text)}</div>`:"")+(it.length?`<details><summary>كل اللي في الذاكرة (${x.count||it.length})</summary>${list}</details>`:"")+`<p class="cs">أو قول لهيام في الشات/المكالمة «احفظي إن…» وهي تديه للذاكرة.</p>`;
+    }
     if(k==="researcher"){ body=`<textarea class="inp" id="resTask" placeholder="بدوّر على إيه؟ مثلاً: عايز أشتري Galaxy Watch8 Classic — أرخص سعر وتقسيط"></textarea><button class="btn pri" data-crew="researcher"${wait?" disabled":""}>🔎 ابحث</button><button class="btn" data-crew="researcher" data-mode="skills"${wait?" disabled":""}>🧩 دوّر على سكيلز جديدة للفريق</button>`+(x.text?`<details><summary>آخر بحث: ${esc(String(x.task||"").slice(0,60))}</summary><div class="ct">${linkify(esc(x.text))}</div></details>`:"")+`<p class="cs">النتيجة بتوصلك رسالة في شات هيام (لينكات + صوت) بعد ٢–٥ دقايق. أو قول لهيام: «دوّريلي على…». وبيدوّر على سكيلز جديدة لوحده كل سبت.</p>`; }
     if(k==="coach"){
       const names={hayam:"👩 هيام",watcher:"👁️ المراقب",designer:"📐 المصمم",researcher:"🔎 الباحث"};
       const ls=Object.keys(names).map(a=>(L[a]||[]).length?`<b style="font-size:12.5px">${names[a]}</b><ul class="ls">${L[a].map(t=>`<li dir="auto">${esc(t)}</li>`).join("")}</ul>`:"").join("");
-      body=(x.text?`<div class="ct">${esc(x.text)}${(x.gaps||[]).length?"\n\n🧩 ناقص في السيستم:\n- "+x.gaps.map(esc).join("\n- "):""}</div>`:`<p class="cs">بيراجع الفريق لوحده يوم الحد والأربع، أو دوس تحت.</p>`)+(ls?`<details><summary>الدروس اللي علّمها لكل واحد</summary>${ls}</details>`:"")+`<button class="btn" data-crew="coach"${wait?" disabled":""}>🎓 راجع الفريق دلوقتي</button>`;
+      body=(x.text?`<div class="ct">${esc(x.text)}${(x.gaps||[]).length?"\n\n🧩 ناقص في السيستم:\n- "+x.gaps.map(esc).join("\n- "):""}</div>`:`<p class="cs">بيراجع الفريق لوحده كل يوم الساعة ٧ الصبح و٧ بالليل، أو دوس تحت.</p>`)+(ls?`<details><summary>الدروس اللي علّمها لكل واحد</summary>${ls}</details>`:"")+`<button class="btn" data-crew="coach"${wait?" disabled":""}>🎓 راجع الفريق دلوقتي</button>`;
     }
     return `<div class="crew"><div class="ch"><div class="ci">${ic}</div><div><div class="cn">${nm}</div><div class="cr">${role}</div></div></div><div class="cs">${st}</div>${body}</div>`;
   }).join("");
 }
-function renderCrew(){ const b=$("#crewBox"); if(!b) return; const keep=["desTask","resTask"].map(id=>{ const t=$("#"+id); return [id,t?t.value:"",document.activeElement===t]; }); b.innerHTML=crewHTML(); keep.forEach(([id,v,f])=>{ const n=$("#"+id); if(n){ n.value=v; if(f) n.focus(); } }); }
+function renderCrew(){ const b=$("#crewBox"); if(!b) return; const keep=["desTask","resTask","memTask"].map(id=>{ const t=$("#"+id); return [id,t?t.value:"",document.activeElement===t]; }); b.innerHTML=crewHTML(); keep.forEach(([id,v,f])=>{ const n=$("#"+id); if(n){ n.value=v; if(f) n.focus(); } }); }
 function openCrew(){
   const br=myTok.brain||{};
-  let h=`<h3>🧠 العقل — هيام</h3><p class="sub">هيام هي المديرة: بتكلمها، وهي بتوزّع الشغل على الفريق. ده اللي هي والفريق يعرفوه عنك وعن نفسها — اكتب براحتك، أو قولها في الشات «احفظي إن…» وهي تحدّثه.</p>`;
+  let h=`<h3>🧠 العقل — هيام</h3><p class="sub">هيام هي المديرة: بتكلمها، وهي بتوزّع الشغل على الفريق. ده اللي هي والفريق يعرفوه عنك وعن نفسها — مش لازم تكتب هنا: قول للذاكرة (تحت) أو لهيام «احفظي إن…»، والذاكرة بتحدّثه لوحدها بعد موافقة هيام.</p>`;
   h+=BRAIN_KEYS.map(([k,l,ph])=>`<label class="brainf" for="br_${k}">${l}</label><textarea class="inp" id="br_${k}" placeholder="${esc(ph)}">${esc(br[k]||"")}</textarea>`).join("");
   h+=`<button class="btn pri" id="brainSave">💾 احفظ في العقل</button>`;
   h+=`<h3 style="margin-top:20px">👥 الفريق</h3><p class="sub">كلهم بيقروا بس — محدش فيهم بيغيّر حاجة في الزوهو أو السيرفر. وبيرفعوا شغلهم لهيام.</p><div id="crewBox">${crewHTML()}</div>`;
@@ -568,9 +573,10 @@ $("#menu").addEventListener("click",async e=>{
     if(ct.dataset.copy){ const t=((myTok.crew||{})[ct.dataset.copy]||{}).text||""; try{ await navigator.clipboard.writeText(t); toast("اتنسخ ✓"); }catch(_){ toast("مقدرتش أنسخ"); } return; }
     const ag=ct.dataset.crew, req={agent:ag,at:fb.firestore.FieldValue.serverTimestamp()};
     if(ag==="designer"){ const t=($("#desTask").value||"").trim(); if(!t) return toast("اكتب عايز تصميم لإيه"); req.task=t.slice(0,1500); }
+    if(ag==="memory"){ if(ct.dataset.forget){ req.forget=ct.dataset.forget; } else { const t=($("#memTask").value||"").trim(); if(!t) return toast("قول للذاكرة تحفظ إيه"); req.task=t.slice(0,2000); $("#memTask").value=""; } }
     if(ag==="researcher"){ if(ct.dataset.mode==="skills") req.mode="skills"; else { const t=($("#resTask").value||"").trim(); if(!t) return toast("اكتب بتدوّر على إيه"); req.task=t.slice(0,1500); } }
     await db.collection("tokens").doc(me.uid).set({crewReq:req,refreshAt:fb.firestore.FieldValue.serverTimestamp()},{merge:true});
-    crewWait[ag]=Date.now(); renderCrew(); toast(ag==="researcher"?"الباحث بيدوّر على النت… النتيجة هتوصلك في شات هيام":ag==="designer"?"المصمم بدأ يشتغل… (أقل من دقيقة)":ag==="coach"?"الكوتش بيراجع الفريق… (حوالي دقيقة)":"المراقب بيكتب التقرير…"); return;
+    crewWait[ag]=Date.now(); renderCrew(); toast(ag==="memory"?(req.forget?"الذاكرة هتنسى دي ✓":"الذاكرة بتحفظ، وبعدين هيام توافق على مين ياخدها…"):ag==="researcher"?"الباحث بيدوّر على النت… النتيجة هتوصلك في شات هيام":ag==="designer"?"المصمم بدأ يشتغل… (أقل من دقيقة)":ag==="coach"?"الكوتش بيراجع الفريق… (حوالي دقيقة)":"المراقب بيكتب التقرير…"); return;
   }
   if(e.target.id==="waSave"){
     const phone=$("#waPhone").value.replace(/[^\d+]/g,""), key=$("#waKey").value.trim();

@@ -34,14 +34,22 @@ Write in Egyptian Arabic for a phone screen, plain text, "- " lists, no tables, 
 «⭐ الريفيوهات»: what reviews say about the product and about the sellers (good/bad), with a link each.
 «💡 نصيحتي»: one or two lines (buy now or wait, which variant, what to check before paying).
 Put every link as a full https URL on its own. Say clearly when you couldn't verify something. Date the prices («الأسعار النهارده …»).` },
+  memory: { name: "الذاكرة", icon: "🗂️",
+    role: `You are «الذاكرة» (the Memory), the crew's memory keeper in the «QA-QC Monitor» app. Kareem tells you things (facts about him, his work, projects, people, preferences, rules, deadlines, how each crew member should work). You keep ALL of it, organised, and you decide which crew member needs each piece:
+hayam (the brain/manager — she gets everything anyway), watcher (server/folder reports), designer (QC templates/checklists), researcher (web research & shopping), coach (trains the crew).
+You never deliver anything yourself: your routing is only a PROPOSAL; Hayam (the manager) approves it first.
+Return ONLY JSON:
+{"items": [{"action": "add" | "update" | "forget", "id": "existing id for update/forget", "text": "one clear self-contained sentence, in the language Kareem used", "kind": "fact|preference|rule|project|person|deadline|profile", "for": ["hayam", "designer", ...], "brain": "kareem|work|projects|hayam|rules (only if it also belongs in the brain's profile database; else omit)"}],
+ "say": "Egyptian Arabic, one short line telling Kareem what you filed"}
+Rules: split mixed statements into separate items; don't duplicate — update the existing item instead; "forget/انسى" → forget; keep numbers, names, dates exactly; always include "hayam" in for.` },
   coach: { name: "الكوتش", icon: "🎓",
     role: `You are «الكوتش» (the Coach) of Hayam's crew in the «QA-QC Monitor» app. You are not their boss: you watch how each crew member performs, find the skills they are missing, and teach them.
-Crew: hayam (the brain/manager who answers Kareem), watcher (system reports), designer (QC templates and checklists), researcher (deep web research: shopping deals, installments, reviews, and new skills for the crew).
+Crew: memory (files everything Kareem says and proposes who needs it; Hayam approves), hayam (the brain/manager who answers Kareem), watcher (system reports), designer (QC templates and checklists), researcher (deep web research: shopping deals, installments, reviews, and new skills for the crew).
 You also get the newest «skills scouting» list from the Researcher: for each idea decide — if it can be taught by instructions, turn it into a lesson for the right member; if it needs code or a new tool, put it in gaps.
 You get their recent work (questions + answers, reports, designs, timings, errors) and the lessons they already have.
 Return ONLY a JSON object, no other text:
 {"summary": "Egyptian Arabic, 3–6 short lines for Kareem: how each one did, what improved, what is missing",
- "lessons": {"hayam": ["..."], "watcher": ["..."], "designer": ["..."], "researcher": ["..."]},
+ "lessons": {"hayam": ["..."], "watcher": ["..."], "designer": ["..."], "researcher": ["..."], "memory": ["..."]},
  "gaps": ["Egyptian Arabic: skills/tools the system is missing that only a code change can add (for Kareem to ask Claude)"]}
 Lessons are the FULL new list for each member (keep the good old ones, rewrite unclear ones, drop wrong ones): max 6 per member, each one short, concrete, self-contained instruction in English written TO that member ("When asked X, do Y"). Base every lesson on something you actually saw in their work; if nothing to teach, keep the old list.` }
 };
@@ -60,7 +68,14 @@ export function makeCrew({ db, admin, llm, owner, kbData }) {
   let busy = {};
 
   async function ownerDoc() { const uid = await owner(); return uid ? db.collection("tokens").doc(uid) : null; }
-  async function state() { const r = await ownerDoc(); if (!r) return { brain: {}, crew: {} }; const d = (await r.get()).data() || {}; return { brain: d.brain || {}, crew: d.crew || {}, ref: r }; }
+  const memCol = db.collection("memory");
+  let mems = [];   // [{id,text,for[],status,kind}] — old items (no status/for) count as approved for Hayam
+  async function loadMems() {
+    try { mems = (await memCol.orderBy("at", "asc").limit(300).get()).docs.map(d => ({ id: d.id, ...d.data() })).map(m => ({ ...m, for: Array.isArray(m.for) && m.for.length ? m.for : ["hayam"], status: m.status || "approved" })); } catch {}
+    return mems;
+  }
+  const memFor = a => mems.filter(m => m.status === "approved" && (m.for.includes(a) || m.for.includes("all")));
+  async function state() { const r = await ownerDoc(); await loadMems(); if (!r) return { brain: {}, crew: {} }; const d = (await r.get()).data() || {}; return { brain: d.brain || {}, crew: d.crew || {}, ref: r }; }
   async function setCrew(patch) { const r = await ownerDoc(); if (r) await r.set({ crew: patch }, { merge: true }); }
   async function log(agent, task, out, ms, ok) {
     await logCol.add({ agent, task: cap(task, 400), out: cap(out, 1500), ms, ok, at: FV.serverTimestamp() }).catch(() => {});
@@ -72,7 +87,9 @@ export function makeCrew({ db, admin, llm, owner, kbData }) {
   }
   function agentSystem(a, brain, crew) {
     const ls = lessonsOf(crew, a);
+    const mm = memFor(a);
     return AGENTS[a].role + `\n\n## What the brain knows (Kareem's profile database)\n${brainText(brain)}` +
+      (mm.length && a !== "memory" ? `\n\n## From the Memory (approved by Hayam for you)\n${mm.slice(-40).map(m => "- " + cap(m.text, 300)).join("\n")}` : "") +
       (ls.length ? `\n\n## Lessons from the Coach (follow them)\n${ls.map(l => "- " + l).join("\n")}` : "");
   }
 
@@ -204,6 +221,59 @@ Write in Egyptian Arabic, plain text: «🧩 سكيلز جديدة» up to 8 ite
       : "started: the Researcher is searching the web now (deep search ~2–5 min). His full result (offers, installments, links, reviews) will arrive as a new message in Kareem's chat and be read aloud. Tell Kareem that in one short line.";
   }
 
+  // —— 🗂️ الذاكرة: files what Kareem says → proposes who needs it → Hayam approves → then it reaches them ——
+  const HAYAM_OK = `You are «هيام» (Hayam), the manager (the brain) of the crew in the «QA-QC Monitor» app (owner Eng. Kareem). Your Memory keeper proposes how to file what Kareem said and which crew members should get each piece.
+Crew: watcher (server/folder reports), designer (QC templates), researcher (web research & shopping), coach (trains the crew). You (hayam) always get everything.
+Approve or fix each proposal as a manager: give each member only what helps their job (need-to-know), fix wrong routing, reject anything unclear, duplicated or that Kareem didn't really ask to keep.
+Return ONLY JSON: {"decisions": [{"i": 0, "ok": true, "for": ["hayam", ...], "why": "short, Egyptian Arabic"}], "say": "Egyptian Arabic, one short line to Kareem: what was filed and who got it"}`;
+  async function mirrorMems() {
+    await loadMems();
+    const items = mems.slice(-60).reverse().map(m => ({ id: m.id, t: cap(m.text, 220), f: m.for, s: m.status, k: m.kind || "" }));
+    await setCrew({ memory: { items, count: mems.length } }).catch(() => {});
+    await db.collection("config").doc("status").set({ memCount: mems.length }, { merge: true }).catch(() => {});
+  }
+  async function runMemory(said, by) {
+    said = cap(said, 2000).trim(); if (!said) return "قولي أحفظ إيه.";
+    while (busy.memory) await new Promise(r => setTimeout(r, 1000));
+    busy.memory = true; const t0 = Date.now();
+    try {
+      const { brain, crew } = await state();
+      await setCrew({ memory: { working: true, task: said } });
+      const list = mems.filter(m => m.status !== "rejected").slice(-120).map(m => `${m.id} | for: ${m.for.join(",")} | ${cap(m.text, 250)}`).join("\n") || "(empty)";
+      const raw = await llm(agentSystem("memory", brain, crew), `## Kareem said\n${said}\n\n## Existing memory (id | for | text)\n${list}`, "haiku");
+      const prop = JSON.parse((/\{[\s\S]*\}/.exec(raw) || ["{}"])[0]);
+      const items = (Array.isArray(prop.items) ? prop.items : []).slice(0, 10);
+      if (!items.length) { const msg = prop.say || "مالقيتش حاجة واضحة أحفظها."; await setCrew({ memory: { working: false, text: msg, at: Date.now(), ok: true } }); return msg; }
+      // Hayam approves before anything reaches anyone
+      const okRaw = await llm(HAYAM_OK + `\n\n## Brain profile\n${brainText(brain)}`, `## Kareem said\n${said}\n\n## Memory's proposals\n${items.map((x, i) => `${i}. ${x.action} ${x.id || ""} → for ${JSON.stringify(x.for || [])}: ${x.text || ""}${x.brain ? " (also brain field " + x.brain + ")" : ""}`).join("\n")}`, "haiku");
+      const ok = JSON.parse((/\{[\s\S]*\}/.exec(okRaw) || ["{}"])[0]);
+      const dec = {}; for (const d of (ok.decisions || [])) dec[d.i] = d;
+      const AG = ["hayam", "watcher", "designer", "researcher", "coach", "all"];
+      let done = 0;
+      for (const [i, x] of items.entries()) {
+        const d = dec[i] || { ok: true, for: x.for };
+        const forList = [...new Set(["hayam", ...((d.for || x.for || []).filter(a => AG.includes(a)))])];
+        const base = { text: cap(x.text, 600), kind: cap(x.kind, 20), for: forList, proposedFor: (x.for || []).filter(a => AG.includes(a)), why: cap(d.why, 200), by: by || "", approvedBy: "hayam" };
+        if (x.action === "forget" && x.id) { if (d.ok !== false) { await memCol.doc(String(x.id)).delete().catch(() => {}); done++; } continue; }
+        if (d.ok === false) { await memCol.add({ ...base, status: "rejected", at: FV.serverTimestamp() }); continue; }
+        if (x.action === "update" && x.id && mems.some(m => m.id === x.id)) await memCol.doc(String(x.id)).set({ ...base, status: "approved", at: FV.serverTimestamp() }, { merge: true });
+        else await memCol.add({ ...base, status: "approved", at: FV.serverTimestamp() });
+        if (x.brain && KEYS.includes(x.brain)) await updateBrain(x.brain, x.text, "append");
+        done++;
+      }
+      const msg = cap(ok.say || prop.say || `اتحفظ ${done} حاجة ✓`, 400);
+      await setCrew({ memory: { working: false, text: msg, task: said, at: Date.now(), ms: Date.now() - t0, ok: true } });
+      await mirrorMems();
+      await log("memory", said, msg, Date.now() - t0, true);
+      console.log(`crew: memory filed ${done} items in ${Date.now() - t0} ms`);
+      return msg;
+    } catch (e) {
+      await setCrew({ memory: { working: false, ok: false, err: cap(e.message, 140), at: Date.now() } }).catch(() => {});
+      await log("memory", said, "error: " + e.message, Date.now() - t0, false);
+      return "الذاكرة ماقدرتش تحفظ دلوقتي: " + cap(e.message, 100);
+    } finally { busy.memory = false; }
+  }
+
   // —— الكوتش ——
   async function runCoach(why) {
     if (busy.coach) return "(الكوتش لسه بيراجع…)";
@@ -228,7 +298,7 @@ ${crew.researcher && crew.researcher.skills ? cap(crew.researcher.skills.text, 3
       const m = /\{[\s\S]*\}/.exec(raw); if (!m) throw new Error("coach answer was not JSON");
       const j = JSON.parse(m[0]);
       const lessons = {};
-      for (const a of ["hayam", "watcher", "designer", "researcher"]) lessons[a] = (Array.isArray(j.lessons?.[a]) ? j.lessons[a] : lessonsOf(crew, a)).map(s => cap(s, 300)).filter(Boolean).slice(0, 6);
+      for (const a of ["hayam", "watcher", "designer", "researcher", "memory"]) lessons[a] = (Array.isArray(j.lessons?.[a]) ? j.lessons[a] : lessonsOf(crew, a)).map(s => cap(s, 300)).filter(Boolean).slice(0, 6);
       const text = cap(j.summary, 2500), gaps = (Array.isArray(j.gaps) ? j.gaps : []).map(s => cap(s, 300)).slice(0, 6);
       const r = await ownerDoc();
       if (r) await r.set({ crew: { lessons, coach: { text, gaps, at: Date.now(), ms: Date.now() - t0, ok: true, working: false } } }, { merge: true });
@@ -263,24 +333,28 @@ ${crew.researcher && crew.researcher.skills ? cap(crew.researcher.skills.text, 3
     if (r.agent === "watcher") runWatcher("Kareem pressed the button");
     else if (r.agent === "coach") runCoach("Kareem pressed the button");
     else if (r.agent === "designer" && r.task) runDesigner(r.task);
+    else if (r.agent === "memory" && r.task) runMemory(r.task, "app");
+    else if (r.agent === "memory" && r.forget) { memCol.doc(String(r.forget)).delete().then(mirrorMems).catch(() => {}); }
     else if (r.agent === "researcher") startResearch(r.task || "", r.mode === "skills" ? "skills" : "search");
   }
 
-  // —— automatic: a daily Watcher report (from 8:00 Cairo), then the Coach's review on Sundays and Wednesdays ——
-  let autoAt = 0;
+  // —— automatic: a daily Watcher report (from 8:00 Cairo); the Coach reviews twice a day, 07:00 and 19:00 (Kareem) ——
+  let autoAt = 0, mirrored = false;
   async function auto() {
     if (Date.now() - autoAt < 10 * 60000) return; autoAt = Date.now();
     try {
       if (!(await owner())) return;
-      const { crew } = await state(); const day = cairoDay();
-      if (cairoHour() < 8) return;
+      if (!mirrored) { mirrored = true; await mirrorMems(); }
+      const { crew } = await state(); const day = cairoDay(), h = cairoHour();
+      const slot = h >= 19 ? day + "pm" : h >= 7 ? day + "am" : null;
+      if (slot && (!crew.coach || crew.coach.slot !== slot) && !busy.coach) { await runCoach(slot.endsWith("am") ? "morning review (07:00)" : "evening review (19:00)"); await setCrew({ coach: { slot } }); }
+      if (h < 8) return;
       if (!crew.watcher || !crew.watcher.at || cairoDay(crew.watcher.at) !== day) await runWatcher("daily report");
       const dow = new Date(Date.now() + 2 * 3600e3).getUTCDay();
       const sk = crew.researcher && crew.researcher.skills;   // skills scouting every Saturday (before Sunday's coach review)
       if (dow === 6 && cairoHour() >= 10 && (!sk || cairoDay(sk.at) !== day) && !busy.researcher) startResearch("", "skills");
-      if ((dow === 0 || dow === 3) && (!crew.coach || !crew.coach.at || cairoDay(crew.coach.at) !== day)) await runCoach("twice-weekly review");
     } catch (e) { console.log("crew auto failed:", cap(e.message, 120)); }
   }
 
-  return { prefix, runWatcher, runDesigner, runCoach, startResearch, updateBrain, onReq, auto };
+  return { prefix, runWatcher, runDesigner, runCoach, startResearch, runMemory, mirrorMems, updateBrain, onReq, auto };
 }

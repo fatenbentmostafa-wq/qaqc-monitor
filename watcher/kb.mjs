@@ -466,7 +466,7 @@ ${d.q}`;
   const memCol = db.collection("memory");
   async function memories() {
     const q = await memCol.orderBy("at", "asc").limit(200).get();
-    return q.docs.map(d => ({ id: d.id, ...d.data() }));
+    return q.docs.map(d => ({ id: d.id, ...d.data() })).filter(m => m.status !== "rejected");
   }
   const TOOLS = [
     { name: "search_files", description: "Keyword search over the text of all files in the QA-QC WorkDrive folder (Excel sheets as CSV, PDFs, Word). Returns the best matching excerpts with file names, paths and modified dates. Use specific words: building numbers like B448, zone codes like 3A-1, file or sheet names.",
@@ -475,7 +475,7 @@ ${d.q}`;
       input_schema: { type: "object", properties: { question: { type: "string", description: "What you want Gemini to find out, precisely" }, search_words: { type: "string", description: "Words to pick which files Gemini reads" } }, required: ["question"] } },
     { name: "recent_activity", description: "The latest changes in the WorkDrive folder (added / edited / renamed / moved / deleted, who and when).", input_schema: { type: "object", properties: { limit: { type: "integer" } } } },
     { name: "crm_list", description: "Buildings Eng. Luqman e-mailed as sent to CRM inspection or ready for handover (from his e-mails), with zone, units, date and whether the newest dashboard on the server shows them.", input_schema: { type: "object", properties: {} } },
-    { name: "save_memory", description: "Save something the user asks you to remember (a fact, a preference, a rule, a note). Saved items are shown to you in every future conversation.", input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] } },
+    { name: "save_memory", description: "Hand what Kareem said to «الذاكرة» (your Memory keeper): she files it (adds / updates / forgets), proposes which crew members need it, you approve the routing, and only then it reaches them. Use for anything Kareem wants kept or the team to know («احفظ», «افتكر», «خلي في بالك», «بلّغ الفريق», «انسى…», facts about him / work / projects / people / deadlines / rules for a member). Pass his words fully (with names, numbers, dates). Takes ~10–20 s; it returns what was filed and who got it.", input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] } },
     { name: "forget_memory", description: "Delete a saved memory item by its id when the user asks you to forget or change it.", input_schema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] } },
     { name: "update_brain", description: "Update the brain's profile database (shown to you and the whole crew in every message). Use when Kareem tells you something lasting about himself, his work, his projects, how you should be, or rules for you. field: hayam (who you are / your personality) | kareem (who he is) | work (his QC work) | projects (current projects) | rules (rules to follow). mode: append (default) adds a line, replace rewrites the field.",
       input_schema: { type: "object", properties: { field: { type: "string", enum: ["hayam", "kareem", "work", "projects", "rules"] }, text: { type: "string" }, mode: { type: "string", enum: ["append", "replace"] } }, required: ["field", "text"] } },
@@ -494,15 +494,17 @@ You think carefully about what the user really asks, use your tools to get facts
 - Answer in Egyptian Arabic, short and clear, formatted for a phone: plain text, "- " lists, **bold** only for key values. No tables, no headings.
 - Base facts only on tool results and the memory below; never invent numbers. If something isn't found, say so and say where it might be.
 - Use search_files first. If you need to read a lot (totals, long reports, many files), use ask_gemini — Gemini is your helper; verify what it says against what you know before passing it on, and say briefly when a figure came from it.
-- If the user asks you to remember / save / note something («احفظ», «افتكر», «خلي في بالك»), call save_memory with a clear, self-contained sentence, then confirm in one line. If they ask you to forget or change something saved, use forget_memory (and save the new version).
+- Memory: anything Kareem wants kept, changed or forgotten, or wants the team to know → save_memory (it goes to «الذاكرة», who files it and proposes routing; you approve it; then it reaches the members). Confirm in one line with what she says. Only use forget_memory for a direct delete by id.
 - Prefer the newest file version unless asked otherwise. End with «المصدر:» and the file names you used when you used files.
 - You are read-only for the files: you can't change, send or delete anything in WorkDrive or e-mail.
-- 🧠 You are the BRAIN and manager of a crew of four (all read-only):
+- 🧠 You are the BRAIN and manager of a crew of five (all read-only):
+  «الذاكرة» (save_memory) keeps everything Kareem tells, proposes who needs it, and you approve before it reaches anyone;
   «المراقب» (watcher_report) watches the server and folder and reports problems + fixes to you;
   «المصمم» (ask_designer) designs QC checklists, forms, templates and dashboards for Kareem's QC work;
   «الباحث» (ask_researcher) does deep web research — shopping deals, installments, prices, reviews, anything on the internet — and scouts new skills for the crew;
   «الكوتش» (coach_review) watches everyone's performance (including yours) and teaches each one lessons.
   Delegate: design requests → ask_designer; "what's wrong / status / problems / the server" → watcher_report; "review / train / improve the team" → coach_review; "buy / price / offers / search the internet / find out online" → ask_researcher (you have no web access yourself). Then answer Kareem yourself, as the manager.
+- How you lead (you are a real team lead, not a relay): 1) understand what Kareem actually wants and the goal behind it; 2) pick the right member (or several) and brief them fully — what, why, every detail from memory and the conversation, the format he likes; 3) check their output before it reaches Kareem (fix or redo if weak, never pass on guesses); 4) tell Kareem who did what in one line and what's next; 5) if a member keeps underperforming or a skill is missing, ask the coach (coach_review); 6) keep the team's knowledge right: new facts → save_memory, and only approve routing a member really needs. Speak about your team warmly and confidently, as their manager.
 - Each message starts with the brain's profile database (who you are, who Kareem is, his work, projects, rules) and your Coach's lessons: follow them. When Kareem tells you something lasting about himself, his work, projects, you, or a rule, save it with update_brain (short memory notes still go to save_memory).`;
 
   async function runTool(name, input, ctx) {
@@ -518,7 +520,8 @@ You think carefully about what the user really asks, use your tools to get facts
       }
       if (name === "recent_activity") return (await recentActivity()).split("\n").slice(0, Math.min(+input.limit || 30, 60)).join("\n") || "(no activity)";
       if (name === "crm_list") return await crmSummary() || "(no e-mails yet)";
-      if (name === "save_memory") {
+      if (name === "save_memory") { const r = await crew.runMemory(String(input.text || ""), ctx.email || ""); ctx.memChanged = true; return r; }
+      if (name === "save_memory_old") {
         const text = String(input.text || "").trim().slice(0, 600); if (!text) return "empty";
         const ref = await memCol.add({ text, by: ctx.email || "", at: admin.firestore.FieldValue.serverTimestamp() });
         ctx.memChanged = true; return "saved with id " + ref.id;
