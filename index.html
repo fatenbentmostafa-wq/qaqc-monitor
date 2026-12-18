@@ -143,6 +143,10 @@ textarea.inp{width:100%;box-sizing:border-box;min-height:64px;resize:vertical;li
 .chat.gemini .chat-top{border-bottom-color:#4F8DF566} .chat.gemini #chatTitle{color:#7AA8FF} .chat.gemini .msg.q{background:#4F8DF5;color:#fff} .chat.gemini #chatSend{background:#4F8DF5;color:#fff}
 .chat{position:fixed;inset:0;z-index:25;background:var(--bg);display:flex;flex-direction:column;overscroll-behavior:contain}
 .chat-body{overscroll-behavior:contain}
+.chat-to{display:flex;gap:6px;overflow-x:auto;padding:8px 12px;border-bottom:1px solid var(--line);scrollbar-width:none}.chat-to::-webkit-scrollbar{display:none}
+.chat-to button{flex:none;border:1px solid var(--line);background:var(--card2);color:var(--txt,#e8ecf4);border-radius:999px;padding:6px 12px;font:inherit;font-size:13px;white-space:nowrap}
+.chat-to button.on{background:#E8875F;border-color:#E8875F;color:#1A0A00;font-weight:700}
+.msg .memln{margin-top:6px;font-size:11.5px;color:var(--mute)}
 .chat-top{display:flex;align-items:center;gap:10px;padding:calc(env(safe-area-inset-top) + 10px) 14px 10px;border-bottom:1px solid var(--line)}
 .chat-top>div{flex:1}
 .chat-top b{display:block;font-size:16px}
@@ -224,8 +228,8 @@ textarea.inp{width:100%;box-sizing:border-box;min-height:64px;resize:vertical;li
     <div class="health" id="health"></div>
   </div>
   <div id="call" class="call hide">
-    <div class="call-av" id="callAv"><span>هـ</span></div>
-    <b class="call-name">هيام</b>
+    <div class="call-av" id="callAv"><span id="callIc">هـ</span></div>
+    <b class="call-name" id="callName">هيام</b>
     <div class="call-st" id="callSt">بتتصل…</div>
     <div class="call-tx" id="callTx"></div>
     <div class="call-btns"><button id="callTalk" class="call-b2">✋ قاطعها</button><button id="callEnd" class="call-end">📞</button></div>
@@ -258,6 +262,7 @@ textarea.inp{width:100%;box-sizing:border-box;min-height:64px;resize:vertical;li
 
 <div class="chat hide" id="chat">
   <div class="chat-top"><button class="icon-btn" id="chatClose">✕</button><div><b id="chatTitle">مساعد QA-QC</b><small id="chatSub">بيرد من ملفات الفولدر</small></div><button class="icon-btn" id="chatCall" title="مكالمة مع هيام">📞</button><button class="icon-btn" id="chatVoice" title="رد بالصوت">🔇</button><button class="icon-btn" id="chatClear" title="امسح المحادثة">🧹</button></div>
+  <div class="chat-to hide" id="chatTo"></div>
   <div class="chat-body" id="chatBody"></div>
   <div class="rec hide" id="recBar"><span class="rdot"></span><span id="recTxt">بسمعك… اتكلم</span><button id="recStop">✓ ابعت</button><button id="recCancel">✕</button></div>
   <div class="chat-in"><button id="chatSend">➤</button><textarea id="chatQ" rows="1" placeholder="اسأل عن أي حاجة في الملفات…"></textarea><button id="chatMic" title="اسأل بصوتك">🎤</button></div>
@@ -279,7 +284,7 @@ const firebaseConfig={
 };
 const $=s=>document.querySelector(s);
 const esc=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const APP_VER="v35";
+const APP_VER="v36";
 const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
 
 /* ---------- state ---------- */
@@ -400,7 +405,7 @@ $("#health").addEventListener("click",e=>{ const b=e.target.closest("[data-h]");
 addEventListener("online",renderHealth); addEventListener("offline",renderHealth); setInterval(renderHealth,30000);
 
 /* 📲 auto-update: when a new version is published, show a loading cover and reload by itself (no need to close the app) */
-const NEWS={"v35":["🗂️ عضو جديد: الذاكرة — قولها أي حاجة (أو لهيام «احفظي إن…») وهي تحفظها وتقترح مين في الفريق محتاجها","مفيش معلومة بتوصل لحد في الفريق غير لما هيام توافق","👩 هيام اتعلمت تقود الفريق: تفهم طلبك، توزّع الشغل، تراجع قبل ما يوصلك","🎓 الكوتش بقى يراجع الفريق كل يوم مرتين: ٧ الصبح و٧ بالليل"],"v34":["🔎 عضو جديد في الفريق: الباحث — قول لهيام «عايز أشتري…» أو «دوّريلي على…» وهو يدوّر على أرخص سعر وعروض وتقسيط وريفيوهات","النتيجة بتوصلك رسالة في الشات باللينكات، وهيام بتقرالك الخلاصة بصوتها","🧩 الباحث بيدوّر كل سبت على سكيلز جديدة ويديها للكوتش يعلّمها للفريق"],"v33":["🧠 هيام بقت العقل والمديرة، ومعاها فريق: 👁️ المراقب، 📐 المصمم، 🎓 الكوتش","القايمة ☰ ← «العقل والفريق»: اكتب فيها انت مين وشغلك ومشاريعك، وهيام والفريق يشتغلوا بيها","📐 المصمم بيعملك checklists وفورمات وتقارير للكواليتي — من الزرار أو قول لهيام","👁️ المراقب بيكتب تقرير كل يوم الصبح بالمشاكل وإزاي نظبطها","🎓 الكوتش بيراجع الفريق مرتين في الأسبوع ويعلّم كل واحد اللي ناقصه","🔎 الباحث: قول لهيام «عايز أشتري…» وهو يدوّر على أرخص سعر وتقسيط وريفيوهات، والنتيجة توصلك في الشات باللينكات وبالصوت","🧩 الباحث بيدوّر كل سبت على سكيلز جديدة ويديها للكوتش يعلّمها للفريق"],"v32":["📞 مكالمة لايف مع هيام: دوس 📞 في الشات واتكلم عادي، وهي ترد بصوتها وتسمعك تاني لوحدها","هيام بترد على الكلام العادي على طول، ولو السؤال محتاج ملفات بتقولك «ثانية يا بشمهندس، هشوف وأرجعلك»","المساعدة بقى اسمها هيام 👩 وبترد بصوت بنت","الأسئلة الجاهزة اتشالت من الشات","Claude بيرد أسرع، والصوت بيبدأ على طول من غير خروشة في الآخر","Claude بيرد أسرع، والصوت بيبدأ على طول من غير خروشة في الآخر","لو المايك مش شغال، البرنامج بيوريك تنزّل النسخة اللي فيها إذن المايك","كارت Claude فيه اسم الحساب والاستهلاك بيتحدث لوحده من حساب Claude","زرار الإرسال يمين والمايك شمال","Claude بيرد عليك بالصوت تلقائي 🔊","«🔄 حدّث دلوقتي» بقى بياخد ثواني","شريط فوق بيوضح مين متصل: النت، السيرفر، Zoho، Claude، Gemini","البرنامج بيتحدث لوحده من غير ما تقفله"]};
+const NEWS={"v36":["💬 تقدر تكلّم أي حد في الفريق بنفسك: افتح شات هيام واختار من فوق (الذاكرة، المراقب، المصمم، الباحث، الكوتش) — أو من ☰ ← العقل والفريق ← «💬 كلّمه»","🗂️ أي حاجة بتقولها لأي واحد فيهم بتروح للذاكرة، وهيام توافق، وتفضل مرجع ليهم بعد كده","🔎 الباحث بقى يدوّر على سكيلز جديدة كل يوم مرتين: ٧ الصبح و٧ بالليل، والكوتش يعلّمها للفريق بعدها على طول"],"v35":["🗂️ عضو جديد: الذاكرة — قولها أي حاجة (أو لهيام «احفظي إن…») وهي تحفظها وتقترح مين في الفريق محتاجها","مفيش معلومة بتوصل لحد في الفريق غير لما هيام توافق","👩 هيام اتعلمت تقود الفريق: تفهم طلبك، توزّع الشغل، تراجع قبل ما يوصلك","🎓 الكوتش بقى يراجع الفريق كل يوم مرتين: ٧ الصبح و٧ بالليل"],"v34":["🔎 عضو جديد في الفريق: الباحث — قول لهيام «عايز أشتري…» أو «دوّريلي على…» وهو يدوّر على أرخص سعر وعروض وتقسيط وريفيوهات","النتيجة بتوصلك رسالة في الشات باللينكات، وهيام بتقرالك الخلاصة بصوتها","🧩 الباحث بيدوّر كل سبت على سكيلز جديدة ويديها للكوتش يعلّمها للفريق"],"v33":["🧠 هيام بقت العقل والمديرة، ومعاها فريق: 👁️ المراقب، 📐 المصمم، 🎓 الكوتش","القايمة ☰ ← «العقل والفريق»: اكتب فيها انت مين وشغلك ومشاريعك، وهيام والفريق يشتغلوا بيها","📐 المصمم بيعملك checklists وفورمات وتقارير للكواليتي — من الزرار أو قول لهيام","👁️ المراقب بيكتب تقرير كل يوم الصبح بالمشاكل وإزاي نظبطها","🎓 الكوتش بيراجع الفريق مرتين في الأسبوع ويعلّم كل واحد اللي ناقصه","🔎 الباحث: قول لهيام «عايز أشتري…» وهو يدوّر على أرخص سعر وتقسيط وريفيوهات، والنتيجة توصلك في الشات باللينكات وبالصوت","🧩 الباحث بيدوّر كل سبت على سكيلز جديدة ويديها للكوتش يعلّمها للفريق"],"v32":["📞 مكالمة لايف مع هيام: دوس 📞 في الشات واتكلم عادي، وهي ترد بصوتها وتسمعك تاني لوحدها","هيام بترد على الكلام العادي على طول، ولو السؤال محتاج ملفات بتقولك «ثانية يا بشمهندس، هشوف وأرجعلك»","المساعدة بقى اسمها هيام 👩 وبترد بصوت بنت","الأسئلة الجاهزة اتشالت من الشات","Claude بيرد أسرع، والصوت بيبدأ على طول من غير خروشة في الآخر","Claude بيرد أسرع، والصوت بيبدأ على طول من غير خروشة في الآخر","لو المايك مش شغال، البرنامج بيوريك تنزّل النسخة اللي فيها إذن المايك","كارت Claude فيه اسم الحساب والاستهلاك بيتحدث لوحده من حساب Claude","زرار الإرسال يمين والمايك شمال","Claude بيرد عليك بالصوت تلقائي 🔊","«🔄 حدّث دلوقتي» بقى بياخد ثواني","شريط فوق بيوضح مين متصل: النت، السيرفر، Zoho، Claude، Gemini","البرنامج بيتحدث لوحده من غير ما تقفله"]};
 let updBusy=false;
 async function checkUpdate(){
   if(updBusy||window.QM_DEMO||!navigator.onLine) return;
@@ -532,13 +537,13 @@ function crewHTML(){
       const list=it.map(m=>`<div class="user" style="align-items:flex-start"><span style="flex:1;font-size:13px;line-height:1.6" dir="auto">${esc(m.t)}<br><span style="font-size:12px;color:var(--mute)">${(m.f||[]).map(a=>AGN[a]||a).join(" ")} ${m.s==="rejected"?"· ⛔ هيام ماوافقتش":"· ✅ هيام وافقت"}</span></span><button data-crew="memory" data-forget="${esc(m.id)}">انسى</button></div>`).join("");
       body=`<textarea class="inp" id="memTask" placeholder="قول للذاكرة أي حاجة… مثلاً: ميزانيتي للساعة ١٥ ألف، أو: المقاول بتاع زون 3A اسمه…"></textarea><button class="btn pri" data-crew="memory"${wait?" disabled":""}>🗂️ احفظي</button>`+(x.text?`<div class="ct">${esc(x.text)}</div>`:"")+(it.length?`<details><summary>كل اللي في الذاكرة (${x.count||it.length})</summary>${list}</details>`:"")+`<p class="cs">أو قول لهيام في الشات/المكالمة «احفظي إن…» وهي تديه للذاكرة.</p>`;
     }
-    if(k==="researcher"){ body=`<textarea class="inp" id="resTask" placeholder="بدوّر على إيه؟ مثلاً: عايز أشتري Galaxy Watch8 Classic — أرخص سعر وتقسيط"></textarea><button class="btn pri" data-crew="researcher"${wait?" disabled":""}>🔎 ابحث</button><button class="btn" data-crew="researcher" data-mode="skills"${wait?" disabled":""}>🧩 دوّر على سكيلز جديدة للفريق</button>`+(x.text?`<details><summary>آخر بحث: ${esc(String(x.task||"").slice(0,60))}</summary><div class="ct">${linkify(esc(x.text))}</div></details>`:"")+`<p class="cs">النتيجة بتوصلك رسالة في شات هيام (لينكات + صوت) بعد ٢–٥ دقايق. أو قول لهيام: «دوّريلي على…». وبيدوّر على سكيلز جديدة لوحده كل سبت.</p>`; }
+    if(k==="researcher"){ body=`<textarea class="inp" id="resTask" placeholder="بدوّر على إيه؟ مثلاً: عايز أشتري Galaxy Watch8 Classic — أرخص سعر وتقسيط"></textarea><button class="btn pri" data-crew="researcher"${wait?" disabled":""}>🔎 ابحث</button><button class="btn" data-crew="researcher" data-mode="skills"${wait?" disabled":""}>🧩 دوّر على سكيلز جديدة للفريق</button>`+(x.text?`<details><summary>آخر بحث: ${esc(String(x.task||"").slice(0,60))}</summary><div class="ct">${linkify(esc(x.text))}</div></details>`:"")+`<p class="cs">النتيجة بتوصلك رسالة في شات هيام (لينكات + صوت) بعد ٢–٥ دقايق. أو قول لهيام: «دوّريلي على…». وبيدوّر على سكيلز جديدة لوحده كل يوم الساعة ٧ الصبح و٧ بالليل، والكوتش بيعلّمها للفريق على طول بعدها.</p>`; }
     if(k==="coach"){
       const names={hayam:"👩 هيام",watcher:"👁️ المراقب",designer:"📐 المصمم",researcher:"🔎 الباحث"};
       const ls=Object.keys(names).map(a=>(L[a]||[]).length?`<b style="font-size:12.5px">${names[a]}</b><ul class="ls">${L[a].map(t=>`<li dir="auto">${esc(t)}</li>`).join("")}</ul>`:"").join("");
       body=(x.text?`<div class="ct">${esc(x.text)}${(x.gaps||[]).length?"\n\n🧩 ناقص في السيستم:\n- "+x.gaps.map(esc).join("\n- "):""}</div>`:`<p class="cs">بيراجع الفريق لوحده كل يوم الساعة ٧ الصبح و٧ بالليل، أو دوس تحت.</p>`)+(ls?`<details><summary>الدروس اللي علّمها لكل واحد</summary>${ls}</details>`:"")+`<button class="btn" data-crew="coach"${wait?" disabled":""}>🎓 راجع الفريق دلوقتي</button>`;
     }
-    return `<div class="crew"><div class="ch"><div class="ci">${ic}</div><div><div class="cn">${nm}</div><div class="cr">${role}</div></div></div><div class="cs">${st}</div>${body}</div>`;
+    return `<div class="crew"><div class="ch"><div class="ci">${ic}</div><div style="flex:1"><div class="cn">${nm}</div><div class="cr">${role}</div></div><button class="btn" data-talk="${k}" style="width:auto;flex:none;margin:0;padding:8px 12px">💬 كلّمه</button></div><div class="cs">${st}</div>${body}</div>`;
   }).join("");
 }
 function renderCrew(){ const b=$("#crewBox"); if(!b) return; const keep=["desTask","resTask","memTask"].map(id=>{ const t=$("#"+id); return [id,t?t.value:"",document.activeElement===t]; }); b.innerHTML=crewHTML(); keep.forEach(([id,v,f])=>{ const n=$("#"+id); if(n){ n.value=v; if(f) n.focus(); } }); }
@@ -547,7 +552,7 @@ function openCrew(){
   let h=`<h3>🧠 العقل — هيام</h3><p class="sub">هيام هي المديرة: بتكلمها، وهي بتوزّع الشغل على الفريق. ده اللي هي والفريق يعرفوه عنك وعن نفسها — مش لازم تكتب هنا: قول للذاكرة (تحت) أو لهيام «احفظي إن…»، والذاكرة بتحدّثه لوحدها بعد موافقة هيام.</p>`;
   h+=BRAIN_KEYS.map(([k,l,ph])=>`<label class="brainf" for="br_${k}">${l}</label><textarea class="inp" id="br_${k}" placeholder="${esc(ph)}">${esc(br[k]||"")}</textarea>`).join("");
   h+=`<button class="btn pri" id="brainSave">💾 احفظ في العقل</button>`;
-  h+=`<h3 style="margin-top:20px">👥 الفريق</h3><p class="sub">كلهم بيقروا بس — محدش فيهم بيغيّر حاجة في الزوهو أو السيرفر. وبيرفعوا شغلهم لهيام.</p><div id="crewBox">${crewHTML()}</div>`;
+  h+=`<h3 style="margin-top:20px">👥 الفريق</h3><p class="sub">كلهم بيقروا بس — محدش فيهم بيغيّر حاجة في الزوهو أو السيرفر. وبيرفعوا شغلهم لهيام. دوس «💬 كلّمه» وكلّم أي واحد فيهم بنفسك، وأي حاجة تقولها بتتحفظ في الذاكرة وهيام توافق.</p><div id="crewBox">${crewHTML()}</div>`;
   h+=`<button class="btn" id="menuBack">⬅️ رجوع للقايمة</button><button class="btn" id="closeM">قفل</button>`;
   $("#menuSheet").innerHTML=h; showSheet();
 }
@@ -561,6 +566,8 @@ $("#menu").addEventListener("click",async e=>{
     const v=$("#newEm").value.trim().toLowerCase(); if(!/^\S+@\S+\.\S+$/.test(v)) return toast("اكتب إيميل صح");
     await cfgRef.update({emails:fb.firestore.FieldValue.arrayUnion(v)}); toast("اتضاف ✓"); return;
   }
+  const tk=e.target.closest&&e.target.closest("[data-talk]");
+  if(tk){ const k=tk.dataset.talk; closeLayer("sheet"); setTimeout(()=>openChat("claude",k),180); return; }
   const ct=e.target.closest&&e.target.closest("[data-crew],#crewOpen,#brainSave,#menuBack,[data-copy]");
   if(ct){
     if(ct.id==="crewOpen") return openCrew();
@@ -746,13 +753,13 @@ function voiceCheck(){
   for(const x of asksAll){
     if(!x.id) continue;
     // «ثانية يا بشمهندس، هشوف وأرجعلك» — said right away while she looks in the files
-    if(x.interimSay&&!interimPlayed[x.id]&&x.status!=="done"){ interimPlayed[x.id]=1; if(chatOpenedAt&&voiceOn&&!sayNow&&x.want===chatEngine){ try{ sayStop(); const a=new Audio("data:audio/mpeg;base64,"+x.interimSay); sayAudio=a; a.play().catch(()=>{}); }catch(_){} } }
+    if(x.interimSay&&!interimPlayed[x.id]&&x.status!=="done"){ interimPlayed[x.id]=1; if(chatOpenedAt&&voiceOn&&!sayNow&&inChat(x)){ try{ sayStop(); const a=new Audio("data:audio/mpeg;base64,"+x.interimSay); sayAudio=a; a.play().catch(()=>{}); }catch(_){} } }
     if(sayNext&&sayNext.id===x.id&&sayParts(x)[sayNext.i]) sayPlay(x,sayNext.i);
     else if(sayNext&&sayNext.id===x.id&&x.tts!=="working") sayPlay(x,sayNext.i+1);
     if(hasSay(x)&&sayBusy[x.id]){ delete sayBusy[x.id]; if(sayAuto[x.id]){ delete sayAuto[x.id]; if(!$("#chat").classList.contains("hide")) sayPlay(x); } }
     if(x.tts==="fail"&&sayBusy[x.id]){ delete sayBusy[x.id]; if(sayAuto[x.id]){ delete sayAuto[x.id]; sayLocal(x); } }
     // a new answer while the chat is open: speak it when «رد بالصوت» is on, or when the question was spoken (🎤)
-    if(x.status==="done"&&!seenDone[x.id]){ seenDone[x.id]=1; if(chatOpenedAt&&x.t>=chatOpenedAt-5000&&(voiceOn||/^🎤/.test(x.q||""))&&x.want===chatEngine){
+    if(x.status==="done"&&!seenDone[x.id]){ seenDone[x.id]=1; if(chatOpenedAt&&x.t>=chatOpenedAt-5000&&(voiceOn||/^🎤/.test(x.q||""))&&inChat(x)){
       if(hasSay(x)) sayPlay(x); else if(!voiceOn) sayAsk(x); else { sayAuto[x.id]=1; sayBusy[x.id]=1; setTimeout(()=>{ if(sayBusy[x.id]){ delete sayBusy[x.id]; delete sayAuto[x.id]; renderChat(); } },60000); } } }
   }
 }
@@ -762,14 +769,14 @@ const SUGG=["آخر مبنى اتبعت للـ CRM إيه؟","إيه اللي ا
 function linkify(h){ return h.replace(/https?:\/\/[^\s<>"'«»]+/g,u=>{ const c=u.replace(/[.,،؛)]+$/,""), rest=u.slice(c.length); let host=c; try{ host=new URL(c.replace(/&amp;/g,"&")).hostname.replace(/^www\./,""); }catch(_){} return `<a href="${c}" target="_blank" rel="noopener" style="color:var(--acc2)">🔗 ${host}</a>${rest}`; }); }
 function renderChat(){
   const b=$("#chatBody");
-  if(!asks.length){ b.innerHTML=`<div class="sugg"><p class="sub" style="color:var(--mute);margin:0 4px 4px;font-size:13px;text-align:center">أنا هيام 👋 اسألني عن أي حاجة في الفولدر أو الإيميلات</p></div>`; return; }
+  if(!asks.length){ const [,ic,nm,hi]=talkOf(chatTo); b.innerHTML=`<div class="sugg"><p class="sub" style="color:var(--mute);margin:0 4px 4px;font-size:13px;text-align:center">${chatEngine==="claude"?`أنا ${nm} ${ic} — ${hi}`:"اسألني عن أي حاجة في الفولدر أو الإيميلات"}</p></div>`; return; }
   b.innerHTML=asks.map(x=>{
     let h=`<div class="msg q">${esc(x.q)}</div>`;
     if(x.status==="done"||x.status==="error"){
       const src=(x.src||[]).length?`<div class="src">📎 ${(x.src||[]).map(f=>f.l?`<a href="${esc(f.l)}" target="_blank" rel="noopener">${esc(f.n)}</a>`:`<span>${esc(f.n)}</span>`).join(" · ")}</div>`:"";
-      const eg=/^claude-sub/.test(x.engine||"")?`<div style="margin-top:6px;font-size:11px;color:var(--mute)">✳ Claude (اشتراكك)${x.engine==="claude-sub+gemini"?" · استعان بـ ✦ Gemini":""}</div>`:x.engine==="claude"?'<div style="margin-top:6px;font-size:11px;color:var(--mute)">✳ Claude</div>':x.engine==="claude+gemini"?'<div style="margin-top:6px;font-size:11px;color:var(--mute)">✳ Claude · استعان بـ ✦ Gemini</div>':x.engine==="gemini"?'<div style="margin-top:6px;font-size:11px;color:var(--mute)">✦ Gemini</div>':x.engine==="researcher"?'<div style="margin-top:6px;font-size:11px;color:var(--mute)">🔎 الباحث · بحث على النت</div>':"";
+      const eg=/^claude-sub/.test(x.engine||"")?`<div style="margin-top:6px;font-size:11px;color:var(--mute)">✳ Claude (اشتراكك)${x.engine==="claude-sub+gemini"?" · استعان بـ ✦ Gemini":""}</div>`:x.engine==="claude"?'<div style="margin-top:6px;font-size:11px;color:var(--mute)">✳ Claude</div>':x.engine==="claude+gemini"?'<div style="margin-top:6px;font-size:11px;color:var(--mute)">✳ Claude · استعان بـ ✦ Gemini</div>':x.engine==="gemini"?'<div style="margin-top:6px;font-size:11px;color:var(--mute)">✦ Gemini</div>':x.engine==="researcher"?'<div style="margin-top:6px;font-size:11px;color:var(--mute)">🔎 الباحث · بحث على النت</div>':/^crew-/.test(x.engine||"")?`<div style="margin-top:6px;font-size:11px;color:var(--mute)">${talkOf(x.engine.slice(5))[1]} ${talkOf(x.engine.slice(5))[2]} ردّ عليك</div>`:"";
       const sp=x.status==="done"&&x.id?`<button class="say" data-say="${esc(x.id)}">${sayNow===x.id?"⏹️ وقّف":sayBusy[x.id]||(x.tts==="working"&&!hasSay(x))?"⏳ بيجهّز الصوت…":"🔊 اسمع الرد"}</button>`:"";
-      h+=`<div class="msg a${x.status==="error"?" err":""}">${sp}${linkify(esc(x.a||"").replace(/\*\*(.+?)\*\*/g,"<b>$1</b>").replace(/^#{1,4} /gm,""))}${src}${eg}</div>`;
+      h+=`<div class="msg a${x.status==="error"?" err":""}">${sp}${linkify(esc(x.a||"").replace(/\*\*(.+?)\*\*/g,"<b>$1</b>").replace(/^#{1,4} /gm,""))}${src}${x.mem?`<div class="memln">🗂️ ${esc(x.mem)}</div>`:""}${eg}</div>`;
     } else if(x.interim) h+=`<div class="msg a">${esc(x.interim)}<div style="margin-top:6px"><span class="typing"><i></i><i></i><i></i></span> <span style="color:var(--mute);font-size:12px">بدوّر في الملفات…</span></div></div>`;
     else h+=`<div class="msg a"><span class="typing"><i></i><i></i><i></i></span> <span style="color:var(--mute);font-size:12.5px">${x.status==="working"?"بفكّر…":(status.liveUntil>Date.now()?"وصل سؤالك…":"المساعد بيصحى، ممكن ياخد كام دقيقة…")}</span></div>`;
     return h;
@@ -783,23 +790,40 @@ function listenAsks(){
     pickAsks(); voiceCheck(); renderChat();
   },()=>{});
 }
-function pickAsks(){ asks=asksAll.filter(x=>(x.want||"gemini")===chatEngine).slice(-40); }
+// 💬 who you're talking to: هيام or any crew member directly (owner only). Everything you say is filed by الذاكرة → هيام approves.
+const TALK=[["hayam","👩","هيام","اسألني عن أي حاجة في الفولدر أو الإيميلات","اسأل عن أي حاجة في الملفات…"],["memory","🗂️","الذاكرة","قولّي أي حاجة عايزني أحفظها، وأنا أقترح مين في الفريق محتاجها وهيام توافق","قول للذاكرة تحفظ إيه…"],["watcher","👁️","المراقب","اسألني عن حالة السيرفر والفولدر، أو قولّي أراقب إيه","اسأل المراقب…"],["designer","📐","المصمم","قولّي أصمملك إيه: checklist، فورمة NCR، ITP، داشبورد…","عايز تصميم إيه؟"],["researcher","🔎","الباحث","قولّي أدوّر على إيه، أو إزاي أشتغل — وبدوّر على سكيلز جديدة لوحدي كل يوم ٧ الصبح و٧ بالليل","بدوّر على إيه؟"],["coach","🎓","الكوتش","اسألني عن مستوى الفريق، أو قولّي أعلّمهم إيه — بدرّبهم كل يوم ٧ الصبح و٧ بالليل","قول للكوتش…"]];
+let chatTo="hayam";
+const talkOf=k=>TALK.find(t=>t[0]===k)||TALK[0];
+const inChat=x=>(x.want||"gemini")===chatEngine&&((x.to||"hayam")===chatTo||(chatTo==="researcher"&&x.crew==="researcher"));
+const toField=()=>chatEngine==="claude"&&chatTo!=="hayam"?{to:chatTo}:{};
+function renderTo(){
+  const b=$("#chatTo"); const show=chatEngine==="claude"&&isOwner(); b.classList.toggle("hide",!show); if(!show) return;
+  b.innerHTML=TALK.map(([k,ic,nm])=>`<button data-to="${k}" class="${k===chatTo?"on":""}">${ic} ${nm}</button>`).join("");
+  setTimeout(()=>{ const on=b.querySelector(".on"); on&&on.scrollIntoView({inline:"center",block:"nearest"}); },60);
+}
+function setTalk(k){
+  chatTo=talkOf(k)[0]; const [,ic,nm,,ph]=talkOf(chatTo);
+  $("#chatTitle").textContent=chatEngine==="claude"?(chatTo==="hayam"?"✳ هيام":ic+" "+nm):"✦ Gemini";
+  $("#chatQ").placeholder=chatEngine==="claude"?ph:"اسأل عن أي حاجة في الملفات…";
+  $("#chatCall").title="مكالمة مع "+nm; $("#callName").textContent=nm; $("#callIc").textContent=chatTo==="hayam"?"هـ":ic;
+  pickAsks(); renderTo(); renderChat();
+}
+function pickAsks(){ asks=asksAll.filter(inChat).slice(-40); }
 chatEngine="claude";
-function openChat(engine){
+function openChat(engine,to){
   if(!me) return toast("سجّل دخول الأول");
-  chatEngine=engine==="claude"?"claude":"gemini"; pickAsks();
+  chatEngine=engine==="claude"?"claude":"gemini"; chatTo=chatEngine==="claude"&&isOwner()&&to?to:"hayam"; setTalk(chatTo);
   const c=$("#chat"); c.classList.remove("claude","gemini"); c.classList.add(chatEngine);
-  $("#chatTitle").textContent=chatEngine==="claude"?"✳ هيام":"✦ Gemini";
   c.classList.remove("hide"); pushLayer("chat"); lockBg(); chatOpenedAt=Date.now(); for(const x of asksAll) if(x.status==="done") seenDone[x.id]=1; voiceBtn(); listenAsks(); renderChat();
   const kb=status.kbTotal?` · فاهم ${status.kbTotal-(status.kbLeft||0)} من ${status.kbTotal} ملف`:"";
   const mem=status.memCount?` · فاكر ${status.memCount} حاجة`:"";
-  $("#chatSub").textContent=(chatEngine==="claude"?"بيفكّر ويستعين بـ Gemini لما يحتاج":"Gemini المجاني")+mem+kb;
+  $("#chatSub").textContent=(chatEngine==="claude"?(isOwner()?"اختار بتكلّم مين · اللي بتقوله بيتحفظ في الذاكرة":"بيفكّر ويستعين بـ Gemini لما يحتاج"):"Gemini المجاني")+mem+kb;
 }
 async function sendAsk(text){
   const q=(text||$("#chatQ").value).trim(); if(!q) return;
-  if(window.QM_DEMO){ asksAll.push({q,want:chatEngine,status:"done",a:"(ده عرض تجريبي)",engine:chatEngine,t:Date.now()}); pickAsks(); renderChat(); $("#chatQ").value=""; return; }
+  if(window.QM_DEMO){ asksAll.push({q,want:chatEngine,...toField(),status:"done",a:"(ده عرض تجريبي)",engine:chatEngine,t:Date.now()}); pickAsks(); renderChat(); $("#chatQ").value=""; return; }
   $("#chatQ").value="";
-  try{ await db.collection("ask").add({uid:me.uid,email:(me.email||"").toLowerCase(),q,want:chatEngine,status:"new",at:fb.firestore.FieldValue.serverTimestamp()}); }
+  try{ await db.collection("ask").add({uid:me.uid,email:(me.email||"").toLowerCase(),q,want:chatEngine,...toField(),status:"new",at:fb.firestore.FieldValue.serverTimestamp()}); }
   catch(e){ toast("السؤال ماوصلش — اتأكد من النت"); $("#chatQ").value=q; }
 }
 /* voice: browser speech-to-text when available (Chrome), else record and let the server transcribe (Android app) */
@@ -850,7 +874,7 @@ function finishVoice(send){
     if(blob.size<1500) return toast("التسجيل قصير أوي");
     if(blob.size>650000) return toast("التسجيل طويل — خليه أقل من دقيقة");
     const b64=await new Promise(res=>{ const fr=new FileReader(); fr.onload=()=>res(String(fr.result).split(",")[1]||""); fr.readAsDataURL(blob); });
-    try{ await db.collection("ask").add({uid:me.uid,email:(me.email||"").toLowerCase(),q:"🎤 رسالة صوتية",want:chatEngine,audio:b64,mime:(r.mimeType||"audio/webm").split(";")[0],status:"new",at:fb.firestore.FieldValue.serverTimestamp()}); }
+    try{ await db.collection("ask").add({uid:me.uid,email:(me.email||"").toLowerCase(),q:"🎤 رسالة صوتية",want:chatEngine,...toField(),audio:b64,mime:(r.mimeType||"audio/webm").split(";")[0],status:"new",at:fb.firestore.FieldValue.serverTimestamp()}); }
     catch(e){ toast("الرسالة ماوصلتش — اتأكد من النت"); }
   };
   try{ r.stop(); }catch(e){ stopStream(); recUI(false); }
@@ -898,7 +922,7 @@ function callSend(){
     callUI("think","هيام بتسمع وبتفكر…");
     const b64=await new Promise(res=>{ const fr=new FileReader(); fr.onload=()=>res(String(fr.result).split(",")[1]||""); fr.readAsDataURL(blob); });
     try{
-      const ref=await db.collection("ask").add({uid:me.uid,email:(me.email||"").toLowerCase(),q:"🎤 رسالة صوتية",want:chatEngine,audio:b64,mime:(r.mimeType||"audio/webm").split(";")[0],call:true,status:"new",at:fb.firestore.FieldValue.serverTimestamp()});
+      const ref=await db.collection("ask").add({uid:me.uid,email:(me.email||"").toLowerCase(),q:"🎤 رسالة صوتية",want:chatEngine,...toField(),audio:b64,mime:(r.mimeType||"audio/webm").split(";")[0],call:true,status:"new",at:fb.firestore.FieldValue.serverTimestamp()});
       CALL.askId=ref.id; CALL.spoke=false;
     }catch(e){ toast("الرسالة ماوصلتش — اتأكد من النت"); callListen(); }
   };
@@ -926,6 +950,7 @@ function endCall(fromBack){
   sayStop(); $("#call").classList.add("hide"); if(!fromBack) history.back();
 }
 $("#chatCall").addEventListener("click",startCall);
+$("#chatTo").addEventListener("click",e=>{ const t=e.target.closest("[data-to]"); if(!t||t.dataset.to===chatTo) return; sayStop(); setTalk(t.dataset.to); });
 $("#callEnd").addEventListener("click",()=>endCall(false));
 $("#callTalk").addEventListener("click",()=>{ if(!CALL.on) return; CALL.askId=null; callListen(); });
 $("#chatMic").addEventListener("click",()=>{ if(rec||srObj) finishVoice(true); else startVoice(); });

@@ -188,12 +188,12 @@ Write in Egyptian Arabic, plain text: «🧩 سكيلز جديدة» up to 8 ite
     }
     return out;
   }
-  async function deliver(title, text, engineTag) {
+  async function deliver(title, text, engineTag, to) {
     const { uid, email } = await ownerInfo(); if (!uid) return;
-    await db.collection("ask").add({ uid, email, q: title, want: "claude", status: "done", a: text, src: linksOf(text), engine: engineTag,
+    await db.collection("ask").add({ uid, email, q: title, want: "claude", ...(to ? { to } : {}), status: "done", a: text, src: linksOf(text), engine: engineTag,
       crew: "researcher", at: FV.serverTimestamp(), doneAt: FV.serverTimestamp(), ms: 0 });
   }
-  function startResearch(task, mode) {
+  function startResearch(task, mode, slot) {
     task = cap(task, 1500).trim();
     if (mode !== "skills" && !task) return "قولي عايز أدوّر على إيه.";
     if (busy.researcher) return "الباحث لسه بيدوّر على حاجة تانية — أول ما يخلص ابعتهاله تاني.";
@@ -206,10 +206,10 @@ Write in Egyptian Arabic, plain text: «🧩 سكيلز جديدة» up to 8 ite
         const prompt = mode === "skills" ? SCOUT : `## Research task from Kareem (via Hayam)\n${task}\n\nToday: ${fmt(Date.now())} Cairo.`;
         const text = cap(await llm(agentSystem("researcher", brain, crew), prompt, "sonnet", { web: true }), 9000);
         const patch = { task: label, mode: mode || "search", text, at: Date.now(), ms: Date.now() - t0, ok: true, working: false };
-        if (mode === "skills") patch.skills = { text, at: Date.now() };
+        if (mode === "skills") patch.skills = { text, at: Date.now(), slot: slot || "" };
         await setCrew({ researcher: patch });
         await log("researcher", label, text, Date.now() - t0, true);
-        await deliver((mode === "skills" ? "🧩 الباحث: " : "🔎 الباحث: ") + label, text, "researcher");
+        await deliver((mode === "skills" ? "🧩 الباحث: " : "🔎 الباحث: ") + label, text, "researcher", mode === "skills" ? "researcher" : "");
         console.log(`crew: research done in ${Date.now() - t0} ms`);
       } catch (e) {
         await setCrew({ researcher: { working: false, ok: false, err: cap(e.message, 140), at: Date.now(), task: label } }).catch(() => {});
@@ -232,6 +232,7 @@ Return ONLY JSON: {"decisions": [{"i": 0, "ok": true, "for": ["hayam", ...], "wh
     await setCrew({ memory: { items, count: mems.length } }).catch(() => {});
     await db.collection("config").doc("status").set({ memCount: mems.length }, { merge: true }).catch(() => {});
   }
+  let lastFiled = 0;
   async function runMemory(said, by) {
     said = cap(said, 2000).trim(); if (!said) return "قولي أحفظ إيه.";
     while (busy.memory) await new Promise(r => setTimeout(r, 1000));
@@ -243,12 +244,12 @@ Return ONLY JSON: {"decisions": [{"i": 0, "ok": true, "for": ["hayam", ...], "wh
       const raw = await llm(agentSystem("memory", brain, crew), `## Kareem said\n${said}\n\n## Existing memory (id | for | text)\n${list}`, "haiku");
       const prop = JSON.parse((/\{[\s\S]*\}/.exec(raw) || ["{}"])[0]);
       const items = (Array.isArray(prop.items) ? prop.items : []).slice(0, 10);
-      if (!items.length) { const msg = prop.say || "مالقيتش حاجة واضحة أحفظها."; await setCrew({ memory: { working: false, text: msg, at: Date.now(), ok: true } }); return msg; }
+      if (!items.length) { lastFiled = 0; const msg = prop.say || "مالقيتش حاجة واضحة أحفظها."; await setCrew({ memory: { working: false, text: msg, at: Date.now(), ok: true } }); return msg; }
       // Hayam approves before anything reaches anyone
       const okRaw = await llm(HAYAM_OK + `\n\n## Brain profile\n${brainText(brain)}`, `## Kareem said\n${said}\n\n## Memory's proposals\n${items.map((x, i) => `${i}. ${x.action} ${x.id || ""} → for ${JSON.stringify(x.for || [])}: ${x.text || ""}${x.brain ? " (also brain field " + x.brain + ")" : ""}`).join("\n")}`, "haiku");
       const ok = JSON.parse((/\{[\s\S]*\}/.exec(okRaw) || ["{}"])[0]);
       const dec = {}; for (const d of (ok.decisions || [])) dec[d.i] = d;
-      const AG = ["hayam", "watcher", "designer", "researcher", "coach", "all"];
+      const AG = ["hayam", "watcher", "designer", "researcher", "coach", "memory", "all"];
       let done = 0;
       for (const [i, x] of items.entries()) {
         const d = dec[i] || { ok: true, for: x.for };
@@ -261,6 +262,7 @@ Return ONLY JSON: {"decisions": [{"i": 0, "ok": true, "for": ["hayam", ...], "wh
         if (x.brain && KEYS.includes(x.brain)) await updateBrain(x.brain, x.text, "append");
         done++;
       }
+      lastFiled = done;
       const msg = cap(ok.say || prop.say || `اتحفظ ${done} حاجة ✓`, 400);
       await setCrew({ memory: { working: false, text: msg, task: said, at: Date.now(), ms: Date.now() - t0, ok: true } });
       await mirrorMems();
@@ -313,6 +315,48 @@ ${crew.researcher && crew.researcher.skills ? cap(crew.researcher.skills.text, 3
     } finally { busy.coach = false; }
   }
 
+  // —— 💬 direct chat: Kareem talks to any crew member from the app (ask.to = agent) and gets that member's reply.
+  //    Everything he says there also goes to the Memory (filed → Hayam approves → reaches who needs it), so it stays a reference.
+  const CHAT_NOTE = a => `
+
+## Now: a DIRECT CHAT with Kareem (from the app on his phone)
+Kareem is talking to you («${AGENTS[a].name}») directly, not through Hayam. Answer him yourself, in Egyptian Arabic, short and friendly, as a team member who reports to Hayam.
+- If he gives you an instruction about how you should work, confirm it in one line — the Memory files it and Hayam approves it, so it stays with you next time.
+- Plain text for a phone screen, no tables, no markdown headings. Never invent facts or numbers.` +
+    (a === "watcher" ? `\n- You get the live system facts below. If he wants a full fresh report, add the line [[REPORT]] at the very end.` : "") +
+    (a === "researcher" ? `\n- You can't browse inside this chat. If he asks you to search/buy/compare something, reply with one short line that you're starting, and add at the very end the line [[SEARCH: <the full task in his words, with every detail>]]. If he asks for new skills for the crew, add [[SKILLS]]. You also scout new skills by yourself every day at 07:00 and 19:00.` : "") +
+    (a === "coach" ? `\n- If he asks you to review/train the team now, add the line [[REVIEW]] at the very end. You review the crew by yourself every day at 07:00 and 19:00, right after the Researcher's skills scouting.` : "") +
+    (a === "designer" ? `\n- If he asks for a design (checklist, form, ITP, template, dashboard), make it right here in full.` : "");
+  async function chat(a, q, prev, opts = {}) {
+    if (!AGENTS[a] || a === "hayam") throw new Error("unknown agent");
+    q = cap(q, 2000).trim();
+    if (a === "memory") return { a: await runMemory(q, "chat"), engine: "crew-memory" };
+    const { brain, crew } = await state();
+    let ctx = "";
+    if (a === "watcher") ctx = "## Live system facts\n" + await watcherFacts().catch(() => "(couldn't read)") + (crew.watcher && crew.watcher.text ? `\n\n## Your last report (${fmt(crew.watcher.at)})\n${cap(crew.watcher.text, 2500)}` : "");
+    if (a === "designer") ctx = "## Matching excerpts from the department's files\n" + (await kbData(q).catch(() => "") || "(none)");
+    if (a === "researcher") ctx = (crew.researcher && crew.researcher.text ? `## Your last result (${fmt(crew.researcher.at)}: ${crew.researcher.task || ""})\n${cap(crew.researcher.text, 2500)}` : "") + (crew.researcher && crew.researcher.skills ? `\n\n## Your last skills scouting (${fmt(crew.researcher.skills.at)})\n${cap(crew.researcher.skills.text, 2000)}` : "");
+    if (a === "coach") ctx = `## The lessons you gave the crew\n${JSON.stringify(crew.lessons || {})}` + (crew.coach && crew.coach.text ? `\n\n## Your last review (${fmt(crew.coach.at)})\n${cap(crew.coach.text, 2000)}\nGaps: ${(crew.coach.gaps || []).join(" | ")}` : "");
+    const convo = (prev || []).map(p => `Kareem: ${cap(p.q, 400)}\nYou: ${cap(p.a, 700)}`).join("\n\n");
+    const user = `Now: ${fmt(Date.now())} Cairo\n\n${ctx}\n\n` + (convo ? `## Earlier in this chat\n${convo}\n\n` : "") +
+      (opts.call ? "[LIVE VOICE CALL: your answer will be spoken. 1–3 short natural sentences, no lists.]\n" : "") + `## Kareem says\n${q}`;
+    const t0 = Date.now();
+    let out = String(await llm(agentSystem(a, brain, crew) + CHAT_NOTE(a), user, a === "designer" ? "sonnet" : "haiku") || "").trim();
+    let m;
+    if ((m = /\[\[SEARCH:\s*([\s\S]*?)\]\]/.exec(out))) { startResearch(m[1], "search"); out = out.replace(m[0], "").trim() + "\n\n🔎 بدأت أدوّر — النتيجة هتوصلك هنا في رسالة جديدة خلال ٢–٥ دقايق."; }
+    else if (/\[\[SKILLS\]\]/.test(out)) { startResearch("", "skills"); out = out.replace(/\[\[SKILLS\]\]/g, "").trim(); }
+    if (/\[\[REPORT\]\]/.test(out)) { out = out.replace(/\[\[REPORT\]\]/g, "").trim(); out += "\n\n" + await runWatcher("Kareem asked in direct chat"); }
+    if (/\[\[REVIEW\]\]/.test(out)) { out = out.replace(/\[\[REVIEW\]\]/g, "").trim(); out += "\n\n" + await runCoach("Kareem asked in direct chat"); }
+    await log(a, "chat: " + q, out, Date.now() - t0, true);
+    return { a: cap(out, 9000), engine: "crew-" + a };
+  }
+  // what Kareem said in any chat → the Memory files it (if worth keeping) → Hayam approves → it reaches who needs it
+  async function fileChat(a, q) {
+    const who = a === "hayam" ? "Hayam (the manager)" : `«${AGENTS[a].name}» (${a})`;
+    const msg = await runMemory(`[Kareem said this to ${who} in a direct chat in the app. File only what is worth keeping as a reference (facts, instructions, preferences, rules, decisions, deadlines). Plain questions or chit-chat → no items. Anything about how ${a} should work must include "${a}" in for.]\n${q}`, "chat:" + a);
+    return { msg, n: lastFiled };
+  }
+
   // —— brain edits by Hayam (Kareem tells her by voice/text) ——
   async function updateBrain(field, text, mode) {
     if (!KEYS.includes(field)) return "field must be one of: " + KEYS.join(", ");
@@ -341,20 +385,22 @@ ${crew.researcher && crew.researcher.skills ? cap(crew.researcher.skills.text, 3
   // —— automatic: a daily Watcher report (from 8:00 Cairo); the Coach reviews twice a day, 07:00 and 19:00 (Kareem) ——
   let autoAt = 0, mirrored = false;
   async function auto() {
-    if (Date.now() - autoAt < 10 * 60000) return; autoAt = Date.now();
+    if (Date.now() - autoAt < 3 * 60000) return; autoAt = Date.now();
     try {
       if (!(await owner())) return;
       if (!mirrored) { mirrored = true; await mirrorMems(); }
       const { crew } = await state(); const day = cairoDay(), h = cairoHour();
       const slot = h >= 19 ? day + "pm" : h >= 7 ? day + "am" : null;
-      if (slot && (!crew.coach || crew.coach.slot !== slot) && !busy.coach) { await runCoach(slot.endsWith("am") ? "morning review (07:00)" : "evening review (19:00)"); await setCrew({ coach: { slot } }); }
+      // the Researcher scouts new skills twice a day, 07:00 and 19:00 Cairo (Kareem, v36; was every Saturday)
+      const sk = crew.researcher && crew.researcher.skills;
+      if (slot && (!sk || sk.slot !== slot) && !busy.researcher && !(crew.researcher && crew.researcher.scoutSlot === slot)) { await setCrew({ researcher: { scoutSlot: slot } }); startResearch("", "skills", slot); }
+      // the Coach reviews right after the scouting of the same slot lands (or 40 min later at most), so he teaches the fresh skills
+      const fresh = sk && sk.slot === slot, late = (h >= 19 ? h - 19 : h - 7) >= 0.67;
+      if (slot && (!crew.coach || crew.coach.slot !== slot) && !busy.coach && (fresh || late)) { await runCoach(slot.endsWith("am") ? "morning review (07:00)" : "evening review (19:00)"); await setCrew({ coach: { slot } }); }
       if (h < 8) return;
       if (!crew.watcher || !crew.watcher.at || cairoDay(crew.watcher.at) !== day) await runWatcher("daily report");
-      const dow = new Date(Date.now() + 2 * 3600e3).getUTCDay();
-      const sk = crew.researcher && crew.researcher.skills;   // skills scouting every Saturday (before Sunday's coach review)
-      if (dow === 6 && cairoHour() >= 10 && (!sk || cairoDay(sk.at) !== day) && !busy.researcher) startResearch("", "skills");
     } catch (e) { console.log("crew auto failed:", cap(e.message, 120)); }
   }
 
-  return { prefix, runWatcher, runDesigner, runCoach, startResearch, runMemory, mirrorMems, updateBrain, onReq, auto };
+  return { chat, fileChat, prefix, runWatcher, runDesigner, runCoach, startResearch, runMemory, mirrorMems, updateBrain, onReq, auto };
 }

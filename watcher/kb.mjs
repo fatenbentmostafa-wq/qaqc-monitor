@@ -394,10 +394,30 @@ Rules:
       }
     }
     const t0 = Date.now();
+    const to = String(d.to || "hayam"), isOwner = d.uid && d.uid === await ownerId().catch(() => "");
+    // what Kareem says to anyone in the crew (Hayam too) is filed by the Memory in the background → Hayam approves → reaches who needs it
+    const fileIt = () => { if (isOwner && d.q && !d.probe) crew.fileChat(to, d.q).then(r => r && r.n ? doc.ref.update({ mem: String(r.msg || "").slice(0, 300) }) : null).catch(e => console.log("memory filing failed:", e.message)); };
+    if (to !== "hayam") {   // 💬 direct chat with one crew member (owner only)
+      try {
+        if (!isOwner) throw new Error("not-owner");
+        const prev = (await db.collection("ask").where("uid", "==", d.uid).get()).docs.map(x => x.data())
+          .filter(x => x.status === "done" && x.to === to && !x.crew && x.at && d.at && x.at.toMillis() < d.at.toMillis())
+          .sort((a, b) => a.at.toMillis() - b.at.toMillis()).slice(-4);
+        const r = await crew.chat(to, d.q, prev, { call: !!d.call });
+        await doc.ref.update({ status: "done", a: r.a, src: [], ms: Date.now() - t0, engine: r.engine, doneAt: admin.firestore.FieldValue.serverTimestamp() });
+        console.log(`crew chat (${to}) answered in ${Date.now() - t0} ms`);
+        if (to !== "memory") fileIt();
+      } catch (e) {
+        console.log("crew chat failed:", e.message.slice(0, 140));
+        await doc.ref.update({ status: "error", a: e.message === "not-owner" ? "الفريق بيكلّم صاحب البرنامج بس." : "معلش، ماقدرتش أرد دلوقتي — جرّب تاني بعد شوية." });
+      }
+      return;
+    }
+    if ((d.want || "claude") === "claude") fileIt();
     if ((d.want || "claude") === "claude") {
       try {
         const prev = (await db.collection("ask").where("uid", "==", d.uid).get()).docs.map(x => x.data())
-          .filter(x => x.status === "done" && (x.want || "claude") === "claude" && x.at && d.at && x.at.toMillis() < d.at.toMillis())
+          .filter(x => x.status === "done" && (x.want || "claude") === "claude" && (!x.to || x.to === "hayam") && x.at && d.at && x.at.toMillis() < d.at.toMillis())
           .sort((a, b) => a.at.toMillis() - b.at.toMillis()).slice(-4);
         d._ref = doc.ref;
         const { a, used, kb } = await leadAnswer(d, prev, activity);
