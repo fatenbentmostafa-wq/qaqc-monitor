@@ -440,7 +440,7 @@ Rules:
 - When you use a file, mention its name (and sheet if useful) at the end under «المصدر».
 - If several versions of a report exist, prefer the newest file (by modified date) unless asked otherwise.
 - Format for a phone screen: plain text, short lines, "- " for lists, **bold** only for the key value. No tables, no headings.
-- You are read-only: you can't change, send, or delete anything. Politely refuse anything that is not a question about this data.\n\n${EGY}`;
+- You are read-only: you can't change, send, or delete anything. Politely refuse anything that is not a question about this data.\n- Never tell Kareem a crew member is doing something unless you actually called that member's tool in THIS turn (e.g. «الباحث بيدوّر» only after ask_researcher returned «started»). If you didn't call it, call it now or say plainly you didn't.\n\n${EGY}`;
 
   // streams a reply into ask.live at sentence ends, so the phone can speak while it's still being written (v47/v48)
   function liveWriter(ref) {

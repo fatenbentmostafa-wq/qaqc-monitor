@@ -94,6 +94,9 @@ export function makeCrew({ db, admin, llm, warmUp, watch, owner, kbData }) {
     const lines = KEYS.filter(k => String(brain[k] || "").trim()).map(k => `- ${BRAIN_FIELDS[k]}: ${cap(brain[k], 1500)}`);
     return lines.length ? lines.join("\n") : "(empty — Kareem hasn't filled it yet)";
   }
+  // v52: warm sessions restarted on every memory change (the context lived in the system prompt) → the stable part is the system, the rest rides in each message
+  const stableSystem = a => AGENTS[a].role + "\n\n" + EGY;
+  function agentContext(a, brain, crew) { return agentSystem(a, brain, crew).slice(stableSystem(a).length).trim(); }
   function agentSystem(a, brain, crew) {
     const ls = lessonsOf(crew, a);
     const mm = memFor(a);
@@ -272,12 +275,12 @@ Return ONLY JSON: {"decisions": [{"i": 0, "ok": true, "for": ["hayam", ...], "wh
       const { brain, crew } = await state();
       await setCrew({ memory: { working: true, task: said } });
       const list = mems.filter(m => m.status !== "rejected").slice(-120).map(m => `${m.id} | for: ${m.for.join(",")} | ${cap(m.text, 250)}`).join("\n") || "(empty)";
-      const raw = await llm(agentSystem("memory", brain, crew), `## Kareem said\n${said}\n\n## Existing memory (id | for | text)\n${list}`, "haiku", { warm: "memory" });
+      const raw = await llm(stableSystem("memory"), `## Your current context\n${agentContext("memory", brain, crew)}\n\n## Kareem said\n${said}\n\n## Existing memory (id | for | text)\n${list}`, "haiku", { warm: "memory" });
       const prop = JSON.parse((/\{[\s\S]*\}/.exec(raw) || ["{}"])[0]);
       const items = (Array.isArray(prop.items) ? prop.items : []).slice(0, 10);
       if (!items.length) { lastFiled = 0; const msg = prop.say || "مالقيتش حاجة واضحة أحفظها."; await setCrew({ memory: { working: false, text: msg, at: Date.now(), ok: true } }); return msg; }
       // Hayam approves before anything reaches anyone
-      const okRaw = await llm(HAYAM_OK + `\n\n## Brain profile\n${brainText(brain)}`, `## Kareem said\n${said}\n\n## Memory's proposals\n${items.map((x, i) => `${i}. ${x.action} ${x.id || ""} → for ${JSON.stringify(x.for || [])}: ${x.text || ""}${x.brain ? " (also brain field " + x.brain + ")" : ""}`).join("\n")}`, "haiku", { warm: "hayam-ok" });
+      const okRaw = await llm(HAYAM_OK, `## Brain profile\n${brainText(brain)}\n\n## Kareem said\n${said}\n\n## Memory's proposals\n${items.map((x, i) => `${i}. ${x.action} ${x.id || ""} → for ${JSON.stringify(x.for || [])}: ${x.text || ""}${x.brain ? " (also brain field " + x.brain + ")" : ""}`).join("\n")}`, "haiku", { warm: "hayam-ok" });
       const ok = JSON.parse((/\{[\s\S]*\}/.exec(okRaw) || ["{}"])[0]);
       const dec = {}; for (const d of (ok.decisions || [])) dec[d.i] = d;
       const AG = ["hayam", "watcher", "designer", "researcher", "coach", "memory", "all"];
@@ -393,7 +396,7 @@ Kareem is talking to you («${AGENTS[a].name}») directly, not through Hayam. An
       (opts.group ? "[GROUP CHAT: Kareem wrote this to the whole crew (Hayam and the others are in the chat too); you were picked to answer the part that concerns you. Answer only your part, briefly.]\n" : "") +
       (opts.call ? "[LIVE VOICE CALL: your answer will be spoken. 1–3 short natural sentences, no lists.]\n" : "") + `## Kareem says\n${q}`;
     const t0 = Date.now();
-    let out = String(await llm(agentSystem(a, brain, crew) + CHAT_NOTE(a), user, a === "designer" && !opts.call ? "sonnet" : "haiku", { warm: "chat-" + a + (a === "designer" && !opts.call ? "-s" : ""), onText: opts.onText }) || "").trim();
+    let out = String(await llm(stableSystem(a) + CHAT_NOTE(a), `## Your current context (brain, memory, lessons, taught skills)\n${agentContext(a, brain, crew)}\n\n` + user, a === "designer" && !opts.call ? "sonnet" : "haiku", { warm: "chat-" + a + (a === "designer" && !opts.call ? "-s" : ""), onText: opts.onText }) || "").trim();
     let m;
     if ((m = /\[\[SEARCH:\s*([\s\S]*?)\]\]/.exec(out))) { startResearch(m[1], "search"); out = out.replace(m[0], "").trim() + "\n\n🔎 بدأت أدوّر — النتيجة هتوصلك هنا في رسالة جديدة خلال ٢–٥ دقايق."; }
     else if (/\[\[SKILLS\]\]/.test(out)) { startResearch("", "skills"); out = out.replace(/\[\[SKILLS\]\]/g, "").trim(); }
@@ -411,7 +414,8 @@ Kareem is talking to you («${AGENTS[a].name}») directly, not through Hayam. An
     coach: "الكوتش — how the crew performs, training them, lessons, what skills are missing" };
   const NAMES = { hayam: /هيام/, memory: /(يا |ال)ذاكر[ةه]/, watcher: /(يا |ال)مراقب/, designer: /(يا |ال)مصمم/, researcher: /(يا |ال)باحث/, coach: /(يا |ال)?كوتش/ };
   async function route(q, prev) {
-    const named = Object.keys(NAMES).filter(k => NAMES[k].test(q));   // called by name → no need to ask the router
+    const named = Object.keys(NAMES).filter(k => NAMES[k].test(q));
+    if (/(دوّر|دور لي|دورلي|ابحث|إبحث|بحث على النت|شوفلي على النت|search)/i.test(q) && !/(ملف|الفولدر|فولدر|الداشبورد|داشبورد|إيميل|ايميل|مبنى|مباني|\bB\s?\d)/i.test(q) && !named.includes("researcher")) named.push("researcher");   // a web search, not the department's files   // called by name → no need to ask the router
     if (named.length && !/(كلكم|يا جماعة|الكل)/.test(q)) return named.slice(0, 3);
     try {
       const raw = await llm(`You route a message in a GROUP CHAT between Eng. Kareem and his AI crew. Pick who must answer.
@@ -522,7 +526,7 @@ Return ONLY JSON: {"to": ["designer"]}`, (prev && prev.length ? `Earlier in the 
     else if (r.agent === "designer" && r.task) runDesigner(r.task);
     else if (r.agent === "memory" && r.task) runMemory(r.task, "app");
     else if (r.agent === "memory" && r.forget) { memCol.doc(String(r.forget)).delete().then(mirrorMems).catch(() => {}); }
-    else if (r.agent === "warm" && AGENTS[r.task]) { const { brain, crew } = await state(); warmUp && warmUp("chat-" + r.task, agentSystem(r.task, brain, crew) + CHAT_NOTE(r.task), "haiku"); }
+    else if (r.agent === "warm" && AGENTS[r.task]) { const { brain, crew } = await state(); warmUp && warmUp("chat-" + r.task, stableSystem(r.task) + CHAT_NOTE(r.task), "haiku"); }
     else if (r.agent === "skills") decideSkills(r.id, r.approve === "all" ? "all" : (r.approve || []), r.words || "", "app button");
     else if (r.agent === "researcher") startResearch(r.task || "", r.mode === "skills" ? "skills" : "search");
   }
