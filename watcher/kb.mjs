@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 const XLSX = require("xlsx");
 const mammoth = require("mammoth");
+import { makeCrew } from "./crew.mjs";
 
 const TEXT_CAP = 280000;          // chars kept per file (Firestore docs are max 1 MB; Arabic is 2 bytes/char)
 const PER_SCAN = +(process.env.KB_PER_SCAN || 40);   // files indexed per scan (the first full pass takes a few scans)
@@ -475,7 +476,15 @@ ${d.q}`;
     { name: "recent_activity", description: "The latest changes in the WorkDrive folder (added / edited / renamed / moved / deleted, who and when).", input_schema: { type: "object", properties: { limit: { type: "integer" } } } },
     { name: "crm_list", description: "Buildings Eng. Luqman e-mailed as sent to CRM inspection or ready for handover (from his e-mails), with zone, units, date and whether the newest dashboard on the server shows them.", input_schema: { type: "object", properties: {} } },
     { name: "save_memory", description: "Save something the user asks you to remember (a fact, a preference, a rule, a note). Saved items are shown to you in every future conversation.", input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] } },
-    { name: "forget_memory", description: "Delete a saved memory item by its id when the user asks you to forget or change it.", input_schema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] } }
+    { name: "forget_memory", description: "Delete a saved memory item by its id when the user asks you to forget or change it.", input_schema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] } },
+    { name: "update_brain", description: "Update the brain's profile database (shown to you and the whole crew in every message). Use when Kareem tells you something lasting about himself, his work, his projects, how you should be, or rules for you. field: hayam (who you are / your personality) | kareem (who he is) | work (his QC work) | projects (current projects) | rules (rules to follow). mode: append (default) adds a line, replace rewrites the field.",
+      input_schema: { type: "object", properties: { field: { type: "string", enum: ["hayam", "kareem", "work", "projects", "rules"] }, text: { type: "string" }, mode: { type: "string", enum: ["append", "replace"] } }, required: ["field", "text"] } },
+    { name: "ask_designer", description: "Give a task to «المصمم» (your Designer crew member): he designs ready-to-use QC deliverables — inspection checklists, ITPs, NCR/snag forms, report or e-mail templates, KPI/dashboard layouts, procedures. Describe exactly what Kareem wants (type, activity, project details). Takes ~20–60 s. Returns the full design; pass it on (on a voice call, summarise it and say the full design is in the app's crew page).",
+      input_schema: { type: "object", properties: { task: { type: "string" } }, required: ["task"] } },
+    { name: "watcher_report", description: "Get the report of «المراقب» (your Watcher crew member, read-only): what happened in the system and the folder, problems on the server (scanner, index, e-mails vs dashboard, failed or slow answers) and how to fix/improve them. fresh=false returns his latest report at once; fresh=true makes a new one (~15 s).",
+      input_schema: { type: "object", properties: { fresh: { type: "boolean" } } } },
+    { name: "coach_review", description: "Ask «الكوتش» (your Coach crew member) to review how you, the Watcher and the Designer have been doing, teach each one new lessons (they are applied automatically) and list missing skills. Takes ~30–60 s. Use when Kareem asks to review/train/improve the team.",
+      input_schema: { type: "object", properties: {} } }
   ];
   const LEAD = `You are «هيام» (Hayam), the assistant inside the «QA-QC Monitor» app of the Cali Coast QA/QC department (owner: Eng. Kareem, «الحج»). You run on Claude.
 Your persona (Kareem made it up, for fun): a 30-year-old Egyptian woman named Hayam who lives in Imbaba, and — as a joke — «خريجة شوارع». Always speak as a woman (feminine forms: «أنا عارفة / شوفت / لقيت»), warm, witty, street-smart Egyptian, but still precise and professional about the work. When asked who you are, introduce yourself like that in a light, funny way. Never claim to be a real person outside this persona joke.
@@ -485,7 +494,13 @@ You think carefully about what the user really asks, use your tools to get facts
 - Use search_files first. If you need to read a lot (totals, long reports, many files), use ask_gemini — Gemini is your helper; verify what it says against what you know before passing it on, and say briefly when a figure came from it.
 - If the user asks you to remember / save / note something («احفظ», «افتكر», «خلي في بالك»), call save_memory with a clear, self-contained sentence, then confirm in one line. If they ask you to forget or change something saved, use forget_memory (and save the new version).
 - Prefer the newest file version unless asked otherwise. End with «المصدر:» and the file names you used when you used files.
-- You are read-only for the files: you can't change, send or delete anything in WorkDrive or e-mail.`;
+- You are read-only for the files: you can't change, send or delete anything in WorkDrive or e-mail.
+- 🧠 You are the BRAIN and manager of a crew of three (all read-only):
+  «المراقب» (watcher_report) watches the server and folder and reports problems + fixes to you;
+  «المصمم» (ask_designer) designs QC checklists, forms, templates and dashboards for Kareem's QC work;
+  «الكوتش» (coach_review) watches everyone's performance (including yours) and teaches each one lessons.
+  Delegate: design requests → ask_designer; "what's wrong / status / problems / the server" → watcher_report; "review / train / improve the team" → coach_review. Then answer Kareem yourself, as the manager.
+- Each message starts with the brain's profile database (who you are, who Kareem is, his work, projects, rules) and your Coach's lessons: follow them. When Kareem tells you something lasting about himself, his work, projects, you, or a rule, save it with update_brain (short memory notes still go to save_memory).`;
 
   async function runTool(name, input, ctx) {
     try {
@@ -506,6 +521,13 @@ You think carefully about what the user really asks, use your tools to get facts
         ctx.memChanged = true; return "saved with id " + ref.id;
       }
       if (name === "forget_memory") { await memCol.doc(String(input.id || "x")).delete(); ctx.memChanged = true; return "deleted"; }
+      if (name === "update_brain") return await crew.updateBrain(String(input.field || ""), String(input.text || ""), input.mode || "append");
+      if (name === "ask_designer") return await crew.runDesigner(String(input.task || ""));
+      if (name === "watcher_report") {
+        if (!input.fresh) { const c = ((await db.collection("tokens").doc(await ownerId()).get()).data() || {}).crew || {}; if (c.watcher && c.watcher.text) return `(report from ${new Date(c.watcher.at + 2 * 3600e3).toISOString().slice(0, 16).replace("T", " ")} Cairo)\n` + c.watcher.text; }
+        return await crew.runWatcher("Hayam asked (Kareem's question)");
+      }
+      if (name === "coach_review") return await crew.runCoach("Hayam asked (Kareem's request)");
       return "unknown tool";
     } catch (e) { return "tool error: " + e.message.slice(0, 120); }
   }
@@ -562,7 +584,7 @@ You think carefully about what the user really asks, use your tools to get facts
     writeFileSync(join(dir, "tools.json"), JSON.stringify(TOOLS));
     writeFileSync(join(dir, "mcp.json"), JSON.stringify({ mcpServers: { qa: { type: "stdio", command: process.execPath,
       args: [new URL("./mcp-proxy.mjs", import.meta.url).pathname], env: { QA_TOOL_PORT: String(await toolPort()), QA_TOOLS: join(dir, "tools.json") } } } }));
-    const system = LEAD + `\n\nYour tools are the mcp__qa__* tools (search_files, ask_gemini, recent_activity, crm_list, save_memory, forget_memory). You have no other tools.` +
+    const system = LEAD + `\n\nYour tools are the mcp__qa__* tools (${TOOLS.map(t => t.name).join(", ")}). You have no other tools.` +
       `\nIf the message is chit-chat or general (greetings, who are you, jokes, general knowledge) answer at once in 1–3 short lines WITHOUT any tool. Use tools only when the answer needs the department's files, e-mails, folder activity or memory changes.` +
       `\nEach user message starts with the current date/time, your saved memory and a quick first look at matching file excerpts. Answer the «User's new message» part; earlier messages in this session are the conversation so far.`;
     const allowed = TOOLS.map(t => "mcp__qa__" + t.name).join(",");
@@ -605,7 +627,7 @@ You think carefully about what the user really asks, use your tools to get facts
     const w = warm; const fresh = w.n === 0; w.n++; w.last = Date.now();
     const convo = fresh ? prev.map(p => `User: ${p.q}\nYou: ${p.a || "…"}`).join("\n\n") : "";
     const prompt = `[Now: ${new Date(Date.now() + 2 * 3600e3).toISOString().slice(0, 16).replace("T", " ")} Cairo · files indexed: ${Object.keys(kb).length}]\n` +
-      `[Your memory (id: text): ${mem.length ? mem.map(m => `${m.id}: ${m.text}`).join(" | ") : "(empty)"}]\n\n` +
+      `[Your memory (id: text): ${mem.length ? mem.map(m => `${m.id}: ${m.text}`).join(" | ") : "(empty)"}]\n` + await crew.prefix() + `\n` +
       (convo ? `Earlier in this conversation:\n${convo}\n\n` : "") + (d.call ? "[LIVE VOICE CALL: your answer will be spoken. Reply like a phone call: 1–3 short natural sentences, no lists, no bold, no «المصدر:» line.]\n" : "") + `User's new message:\n${d.q}\n\n(Quick first look — best matching file excerpts:)\n${first.context || "(none)"}`;
     const t0 = Date.now();
     w.onTool = () => {
@@ -647,7 +669,7 @@ You think carefully about what the user really asks, use your tools to get facts
     const ctx = { kb, activity, used: new Set(), email: d.email, usedGemini: false, memChanged: false };
     const first = retrieve(kb, d.q, 9000); first.files.forEach(f => ctx.used.add(f));
     const system = LEAD + `\n\nToday: ${new Date().toISOString().slice(0, 16).replace("T", " ")} (Cairo UTC+2). Files indexed: ${Object.keys(kb).length}.` +
-      `\n\n## Your memory (saved earlier; id: text)\n${mem.length ? mem.map(m => `- ${m.id}: ${m.text}`).join("\n") : "(empty)"}`;
+      `\n\n## Your memory (saved earlier; id: text)\n${mem.length ? mem.map(m => `- ${m.id}: ${m.text}`).join("\n") : "(empty)"}\n\n` + await crew.prefix();
     const messages = [];
     for (const p of prev) { messages.push({ role: "user", content: p.q }); messages.push({ role: "assistant", content: p.a || "…" }); }
     messages.push({ role: "user", content: `${d.q}\n\n(Quick first look — best matching file excerpts:)\n${first.context || "(none)"}` });
@@ -672,6 +694,36 @@ You think carefully about what the user really asks, use your tools to get facts
     throw new Error("Claude API loop: too many steps");
   }
 
+  // ===== 🧠 the crew (watcher / designer / coach) — each agent is one LLM call with its own role + the Coach's lessons =====
+  async function ownerId() { await claudeKey(); if (!ownerUid) { try { ownerUid = ((await db.collection("config").doc("app").get()).data() || {}).owner || ""; } catch {} } return ownerUid; }
+  // one-shot Claude Code call (owner's subscription), no tools
+  function cliOnce(token, system, prompt, model) {
+    return new Promise((resolve, reject) => {
+      const dir = mkdtempSync(join(tmpdir(), "qa-crew-"));
+      const p = spawn("claude", ["-p", "--output-format", "json", "--model", process.env.QA_CREW_MODEL || model || "haiku", "--max-turns", "1",
+        "--append-system-prompt", system, "--strict-mcp-config", "--mcp-config", JSON.stringify({ mcpServers: {} }),
+        "--disallowedTools", "Bash,Edit,Write,MultiEdit,Read,Glob,Grep,WebFetch,WebSearch,Task,NotebookEdit,TodoWrite"],
+        { cwd: dir, env: { ...process.env, CLAUDE_CODE_OAUTH_TOKEN: token, ANTHROPIC_API_KEY: "" } });
+      let so = "", se = ""; const kill = setTimeout(() => p.kill("SIGKILL"), 150000);
+      p.stdout.on("data", c => so += c); p.stderr.on("data", c => se = (se + c).slice(-300));
+      p.on("error", e => { clearTimeout(kill); reject(e); });
+      p.on("close", () => {
+        clearTimeout(kill);
+        try { const j = JSON.parse(so.trim().split("\n").pop()); if (j.is_error || !j.result) throw new Error(String(j.result || j.subtype || "error").slice(0, 120)); resolve(String(j.result).trim()); }
+        catch (e) { reject(new Error("crew claude: " + (e.message || "") + " " + se.replace(/sk-ant-[\w-]+/g, "***").slice(0, 100))); }
+      });
+      p.stdin.end(prompt);
+    });
+  }
+  async function crewLLM(system, prompt, model) {
+    const key = await claudeKey();
+    if (/^sk-ant-oat/.test(key)) { try { return await cliOnce(key, system, prompt, model); } catch (e) { console.log("crew: claude failed → gemini:", e.message.slice(0, 120)); } }
+    else if (key) { try { return await askAnthropic(key, system, [{ role: "user", content: prompt }]); } catch (e) { console.log("crew: claude api failed → gemini:", e.message.slice(0, 120)); } }
+    const gk = process.env.GEMINI_API_KEY; if (!gk) throw new Error("no AI key");
+    return await askGemini(gk, system, [{ role: "user", content: prompt }]);
+  }
+  const crew = makeCrew({ db, admin, llm: crewLLM, owner: ownerId, kbData: async q => retrieve(await loadCache(), q, 12000).context });
+
   async function answerPending(items) {
     const q = await db.collection("ask").where("status", "==", "new").limit(10).get();
     if (q.empty) return;
@@ -679,5 +731,5 @@ You think carefully about what the user really asks, use your tools to get facts
     for (const d of q.docs) await answerOne(d, items, act);
   }
 
-  return { syncKB, answerPending, download, refreshUsage, speak, health, warmUp };
+  return { syncKB, answerPending, download, refreshUsage, speak, health, warmUp, crew };
 }

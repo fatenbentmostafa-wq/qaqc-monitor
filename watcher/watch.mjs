@@ -348,11 +348,16 @@ async function main() {
   const unsubUse = db.collection("tokens").where("usageReq", ">", admin.firestore.Timestamp.fromMillis(start)).onSnapshot(q => {
     for (const d of q.docs) { const t = d.get("usageReq")?.toMillis?.() || 0; if (t > usageDone) { usageDone = t; KB.refreshUsage().catch(e => console.log("usage failed:", e.message)); } }
   }, e => console.log("usage listen failed:", e.message));
+  // 🧠 crew buttons in the app (owner only): tokens/{owner}.crewReq = {agent, task, at}
+  const unsubCrew = db.collection("tokens").where("crewReq.at", ">", admin.firestore.Timestamp.fromMillis(start - 60000)).onSnapshot(q => {
+    for (const d of q.docs) KB.crew.onReq(d).catch(e => console.log("crew req failed:", e.message));
+  }, e => console.log("crew listen failed:", e.message));
   // usage of the owner's Claude subscription straight from Anthropic's servers (the limits they report), every 10 min
   let usageAt = 0;
   while (Date.now() < end) {
     if (wantAsk && !answering) answerNow();
     if (Date.now() - usageAt > 10 * 60000) { usageAt = Date.now(); KB.refreshUsage().catch(e => console.log("usage failed:", e.message)); }
+    KB.crew.auto();   // daily Watcher report, Coach review twice a week (checks itself every 10 min)
     if (want || Date.now() - lastScan >= SCAN_EVERY * 60000) {
       want = false;
       if (Date.now() - tokAt > 45 * 60000) { tok = await zohoToken(); tokAt = Date.now(); }

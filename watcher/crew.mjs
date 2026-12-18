@@ -1,0 +1,224 @@
+// 🧠 The crew: Hayam is the brain (manager). Under her: المراقب (watcher), المصمم (designer), الكوتش (coach).
+// - The brain's database (who Hayam is, who Kareem is, his work, projects, rules) lives in the owner's own doc
+//   tokens/{owner}.brain — the owner edits it from the app (own-doc rules, no rules change) or Hayam updates it by tool.
+// - Crew state (latest reports, latest design, the coach's lessons) is written by the watcher into tokens/{owner}.crew,
+//   so only the owner can read it. Every agent run is logged in crewlog/{id} (admin only — no client rule).
+// - All agents are read-only: they read status, events, files' text and answers; they never change WorkDrive, mail or the server.
+// Never prints keys, tokens, file names or file contents (the Actions logs are public).
+
+export const AGENTS = {
+  watcher: { name: "المراقب", icon: "👁️",
+    role: `You are «المراقب» (the Watcher), one of Hayam's crew in the «QA-QC Monitor» app (Cali Coast QA/QC department, owner Eng. Kareem).
+You watch the system: the Zoho WorkDrive scanner, the server status, the assistant's health, the file index, the CRM e-mail list vs the dashboard, and what changed in the folder.
+You are strictly READ-ONLY: you never change anything; you only report to Hayam (the manager) and Kareem.
+Write the report in Egyptian Arabic, for a phone screen, plain text, "- " lists, short lines, no tables. Three parts, each with a short title line:
+«📋 اللي حصل» (what happened: counts, who was active, anything unusual like many deletes, renames, files moved out),
+«⚠️ مشاكل» (real problems you see in the facts: errors, things that stopped, dashboard not updated, failed answers, slow answers — say clearly when there are none),
+«🛠️ نطوّر ونظبط إزاي» (concrete fixes / improvements, most important first, each one line; say who should do it: Kareem by hand, or Claude in the code).
+Use only the facts given. Never invent numbers. Keep building codes and dates exactly. Max ~25 lines.` },
+  designer: { name: "المصمم", icon: "📐",
+    role: `You are «المصمم» (the Designer), one of Hayam's crew in the «QA-QC Monitor» app. Kareem works in Quality Control (QA/QC) on construction projects (Cali Coast).
+You design ready-to-use QC deliverables that add value to his work: inspection checklists, ITPs, NCR / snag / observation forms, report and e-mail templates, KPI and dashboard layouts, test and handover sheets, procedures.
+Rules:
+- Answer in Egyptian Arabic for explanations, but keep technical terms, column headers and checklist items in clear English when that is how site QC uses them (bilingual headers are fine).
+- Make it directly usable: a title, then numbered sections; for a checklist give each item with an acceptance criterion and a ✅/❌/N.A column idea; for forms list the fields in order; for a dashboard list the KPIs, formula and chart for each.
+- Base project facts (buildings, zones, stages, contractors) only on the file excerpts given; otherwise use generic placeholders like [Building] — never invent project numbers.
+- End with one line «💡 فكرة تطوير:» suggesting how this could be improved or automated next.
+- Plain text for a phone screen, "- " and numbered lists, no tables, no markdown headings (#).` },
+  coach: { name: "الكوتش", icon: "🎓",
+    role: `You are «الكوتش» (the Coach) of Hayam's crew in the «QA-QC Monitor» app. You are not their boss: you watch how each crew member performs, find the skills they are missing, and teach them.
+Crew: hayam (the brain/manager who answers Kareem), watcher (system reports), designer (QC templates and checklists).
+You get their recent work (questions + answers, reports, designs, timings, errors) and the lessons they already have.
+Return ONLY a JSON object, no other text:
+{"summary": "Egyptian Arabic, 3–6 short lines for Kareem: how each one did, what improved, what is missing",
+ "lessons": {"hayam": ["..."], "watcher": ["..."], "designer": ["..."]},
+ "gaps": ["Egyptian Arabic: skills/tools the system is missing that only a code change can add (for Kareem to ask Claude)"]}
+Lessons are the FULL new list for each member (keep the good old ones, rewrite unclear ones, drop wrong ones): max 6 per member, each one short, concrete, self-contained instruction in English written TO that member ("When asked X, do Y"). Base every lesson on something you actually saw in their work; if nothing to teach, keep the old list.` }
+};
+const KEYS = ["hayam", "kareem", "work", "projects", "rules"];
+export const BRAIN_FIELDS = {
+  hayam: "هيام مين (شخصيتها، طريقتها)", kareem: "كريم مين", work: "شغلي (الكواليتي كنترول)", projects: "المشاريع الحالية", rules: "قواعد عايزها تمشي عليها"
+};
+const cap = (s, n) => String(s || "").slice(0, n);
+const cairoDay = (t = Date.now()) => new Date(t + 2 * 3600e3).toISOString().slice(0, 10);
+const cairoHour = (t = Date.now()) => new Date(t + 2 * 3600e3).getUTCHours() + new Date(t + 2 * 3600e3).getUTCMinutes() / 60;
+const fmt = t => new Date(t + 2 * 3600e3).toISOString().slice(0, 16).replace("T", " ");
+
+export function makeCrew({ db, admin, llm, owner, kbData }) {
+  const FV = admin.firestore.FieldValue;
+  const logCol = db.collection("crewlog");
+  let busy = {};
+
+  async function ownerDoc() { const uid = await owner(); return uid ? db.collection("tokens").doc(uid) : null; }
+  async function state() { const r = await ownerDoc(); if (!r) return { brain: {}, crew: {} }; const d = (await r.get()).data() || {}; return { brain: d.brain || {}, crew: d.crew || {}, ref: r }; }
+  async function setCrew(patch) { const r = await ownerDoc(); if (r) await r.set({ crew: patch }, { merge: true }); }
+  async function log(agent, task, out, ms, ok) {
+    await logCol.add({ agent, task: cap(task, 400), out: cap(out, 1500), ms, ok, at: FV.serverTimestamp() }).catch(() => {});
+  }
+  const lessonsOf = (crew, a) => ((crew.lessons || {})[a] || []).filter(Boolean);
+  function brainText(brain) {
+    const lines = KEYS.filter(k => String(brain[k] || "").trim()).map(k => `- ${BRAIN_FIELDS[k]}: ${cap(brain[k], 1500)}`);
+    return lines.length ? lines.join("\n") : "(empty — Kareem hasn't filled it yet)";
+  }
+  function agentSystem(a, brain, crew) {
+    const ls = lessonsOf(crew, a);
+    return AGENTS[a].role + `\n\n## What the brain knows (Kareem's profile database)\n${brainText(brain)}` +
+      (ls.length ? `\n\n## Lessons from the Coach (follow them)\n${ls.map(l => "- " + l).join("\n")}` : "");
+  }
+
+  // —— what Hayam (the brain) sees at the top of every message ——
+  async function prefix() {
+    try {
+      const { brain, crew } = await state();
+      const ls = lessonsOf(crew, "hayam");
+      const w = crew.watcher && crew.watcher.text ? `Latest Watcher report (${fmt(crew.watcher.at)}): ${cap(crew.watcher.text.replace(/\n+/g, " / "), 900)}` : "Latest Watcher report: (none yet)";
+      return `[Brain — Kareem's profile database:\n${brainText(brain)}]\n` +
+        (ls.length ? `[Coach's lessons for you: ${ls.join(" | ")}]\n` : "") + `[${w}]\n`;
+    } catch { return ""; }
+  }
+
+  // —— المراقب: facts → report ——
+  async function watcherFacts() {
+    const st = (await db.collection("config").doc("status").get()).data() || {};
+    const since = Date.now() - 24 * 3600e3;
+    const evs = (await db.collection("events").where("at", ">", admin.firestore.Timestamp.fromMillis(since)).limit(1500).get()).docs.map(d => d.data());
+    const byType = {}, byWho = {}, bySub = {};
+    for (const e of evs) { byType[e.type] = (byType[e.type] || 0) + 1; const w = e.by || "?"; byWho[w] = (byWho[w] || 0) + 1; if (e.sub) bySub[e.sub] = (bySub[e.sub] || 0) + 1; }
+    const dels = evs.filter(e => e.type === "del").slice(0, 15).map(e => `${e.kind} «${e.name}» in ${e.path} by ${e.by || "?"}`);
+    const crm = (await db.collection("crm").orderBy("at", "desc").limit(60).get()).docs.map(d => d.data());
+    const notDash = crm.filter(x => x.dash && x.dash !== "ok").slice(0, 20).map(x => `${x.building} (${x.kind === "ho" ? "handover" : "CRM"}, ${fmt(x.at.toMillis())}, dashboard: ${x.dash})`);
+    const asks = (await db.collection("ask").orderBy("at", "desc").limit(40).get()).docs.map(d => d.data()).filter(x => !x.probe);
+    const errs = asks.filter(x => x.status === "error").length, slow = asks.filter(x => (x.ms || 0) > 30000).length;
+    const avg = asks.filter(x => x.ms).reduce((s, x, _, arr) => s + x.ms / arr.length, 0);
+    const iso = v => v && v.toMillis ? fmt(v.toMillis()) : v ? fmt(+v) : "?";
+    return `Now: ${fmt(Date.now())} Cairo
+## Server status
+- last scan: ${iso(st.lastRun)} · ok: ${st.ok} · error: ${st.error || "none"} · watcher alive until: ${iso(st.liveUntil)}
+- health: ${JSON.stringify(st.health || {})}
+- assistant engine: ${st.aiEngine || "?"} · Claude error: ${st.aiClaudeError || "none"} · last answer: ${st.aiLast ? st.aiLast.ms + " ms" : "?"}
+- file index: ${st.kbTotal ?? "?"} files, ${st.kbLeft ?? "?"} still to index · saved memories: ${st.memCount ?? 0}
+## Folder activity, last 24 h (${evs.length} events)
+- by type: ${JSON.stringify(byType)}
+- by person: ${JSON.stringify(byWho)}
+- by top folder: ${JSON.stringify(bySub)}
+- deletes: ${dels.length ? "\n  - " + dels.join("\n  - ") : "none"}
+## CRM e-mails (Luqman) not shown in the newest dashboard
+${notDash.length ? notDash.map(x => "- " + x).join("\n") : "- none"}
+## Assistant answers (last ${asks.length})
+- errors: ${errs} · slower than 30 s: ${slow} · average: ${Math.round(avg / 100) / 10} s`;
+  }
+  async function runWatcher(why) {
+    if (busy.watcher) return "(المراقب لسه بيكتب التقرير…)";
+    busy.watcher = true; const t0 = Date.now();
+    try {
+      const { brain, crew } = await state();
+      await setCrew({ watcher: { ...(crew.watcher || {}), working: true } });
+      const facts = await watcherFacts();
+      const text = cap(await llm(agentSystem("watcher", brain, crew), facts + `\n\n(Report asked: ${why})`, "haiku"), 6000);
+      await setCrew({ watcher: { text, at: Date.now(), ms: Date.now() - t0, ok: true, working: false } });
+      await log("watcher", why, text, Date.now() - t0, true);
+      console.log(`crew: watcher report in ${Date.now() - t0} ms`);
+      return text;
+    } catch (e) {
+      await setCrew({ watcher: { working: false, ok: false, err: cap(e.message, 140), at: Date.now() } }).catch(() => {});
+      await log("watcher", why, "error: " + e.message, Date.now() - t0, false);
+      return "المراقب معرفش يكتب التقرير دلوقتي: " + cap(e.message, 100);
+    } finally { busy.watcher = false; }
+  }
+
+  // —— المصمم ——
+  async function runDesigner(task) {
+    task = cap(task, 1500).trim(); if (!task) return "قولي عايز تصميم لإيه.";
+    if (busy.designer) return "(المصمم مشغول في تصميم تاني، ثواني ونخلص)";
+    busy.designer = true; const t0 = Date.now();
+    try {
+      const { brain, crew } = await state();
+      await setCrew({ designer: { ...(crew.designer || {}), working: true, task } });
+      const ctx = await kbData(task).catch(() => "");
+      const text = cap(await llm(agentSystem("designer", brain, crew), `## Task from Hayam / Kareem\n${task}\n\n## Matching excerpts from the department's files (for real project facts)\n${ctx || "(none)"}`, "sonnet"), 9000);
+      await setCrew({ designer: { task, text, at: Date.now(), ms: Date.now() - t0, ok: true, working: false } });
+      await log("designer", task, text, Date.now() - t0, true);
+      console.log(`crew: design done in ${Date.now() - t0} ms`);
+      return text;
+    } catch (e) {
+      await setCrew({ designer: { working: false, ok: false, err: cap(e.message, 140), at: Date.now(), task } }).catch(() => {});
+      await log("designer", task, "error: " + e.message, Date.now() - t0, false);
+      return "المصمم معرفش يخلّص التصميم دلوقتي: " + cap(e.message, 100);
+    } finally { busy.designer = false; }
+  }
+
+  // —— الكوتش ——
+  async function runCoach(why) {
+    if (busy.coach) return "(الكوتش لسه بيراجع…)";
+    busy.coach = true; const t0 = Date.now();
+    try {
+      const { brain, crew } = await state();
+      await setCrew({ coach: { ...(crew.coach || {}), working: true } });
+      const since = admin.firestore.Timestamp.fromMillis(Date.now() - 7 * 24 * 3600e3);
+      const logs = (await logCol.where("at", ">", since).orderBy("at", "desc").limit(30).get()).docs.map(d => d.data());
+      const uid = await owner();
+      const asks = uid ? (await db.collection("ask").where("uid", "==", uid).get()).docs.map(d => d.data())
+        .filter(x => !x.probe && x.at).sort((a, b) => b.at.toMillis() - a.at.toMillis()).slice(0, 20) : [];
+      const work = `## Hayam's recent answers to Kareem (newest first)
+${asks.map(x => `- Q: ${cap(x.q, 200)}\n  A (${x.status}, ${x.ms ? Math.round(x.ms / 1000) + " s" : "?"}, ${x.engine || "?"}): ${cap(x.a, 400)}`).join("\n") || "(none)"}
+## Crew runs (newest first)
+${logs.map(l => `- ${l.agent} · ${l.ok ? "ok" : "FAILED"} · ${Math.round((l.ms || 0) / 1000)} s · task: ${cap(l.task, 150)}\n  output: ${cap(l.out, 500)}`).join("\n") || "(none)"}
+## Lessons they have now
+${JSON.stringify(crew.lessons || {})}`;
+      const raw = await llm(agentSystem("coach", brain, crew), work + `\n\n(Review asked: ${why})`, "sonnet");
+      const m = /\{[\s\S]*\}/.exec(raw); if (!m) throw new Error("coach answer was not JSON");
+      const j = JSON.parse(m[0]);
+      const lessons = {};
+      for (const a of ["hayam", "watcher", "designer"]) lessons[a] = (Array.isArray(j.lessons?.[a]) ? j.lessons[a] : lessonsOf(crew, a)).map(s => cap(s, 300)).filter(Boolean).slice(0, 6);
+      const text = cap(j.summary, 2500), gaps = (Array.isArray(j.gaps) ? j.gaps : []).map(s => cap(s, 300)).slice(0, 6);
+      const r = await ownerDoc();
+      if (r) await r.set({ crew: { lessons, coach: { text, gaps, at: Date.now(), ms: Date.now() - t0, ok: true, working: false } } }, { merge: true });
+      // lessons are a full replacement list → set them exactly (merge would keep removed array items? arrays are replaced, fine)
+      await log("coach", why, text + (gaps.length ? "\nGAPS: " + gaps.join(" | ") : ""), Date.now() - t0, true);
+      console.log(`crew: coach review in ${Date.now() - t0} ms`);
+      return text + (gaps.length ? "\n\nناقص في السيستم:\n- " + gaps.join("\n- ") : "");
+    } catch (e) {
+      await setCrew({ coach: { working: false, ok: false, err: cap(e.message, 140), at: Date.now() } }).catch(() => {});
+      await log("coach", why, "error: " + e.message, Date.now() - t0, false);
+      return "الكوتش معرفش يراجع دلوقتي: " + cap(e.message, 100);
+    } finally { busy.coach = false; }
+  }
+
+  // —— brain edits by Hayam (Kareem tells her by voice/text) ——
+  async function updateBrain(field, text, mode) {
+    if (!KEYS.includes(field)) return "field must be one of: " + KEYS.join(", ");
+    const { brain, ref } = await state(); if (!ref) return "owner not known yet";
+    const old = String(brain[field] || "").trim(), t = cap(text, 1500).trim();
+    const val = mode === "append" && old ? cap(old + "\n" + t, 3000) : t;
+    await ref.set({ brain: { [field]: val, at: Date.now() } }, { merge: true });
+    return "saved";
+  }
+
+  // —— requests from the app (crew sheet buttons): tokens/{owner}.crewReq = {agent, task, at} ——
+  let reqDone = Date.now();
+  async function onReq(d) {
+    const r = d.get("crewReq"); if (!r || !r.at) return;
+    const t = r.at.toMillis ? r.at.toMillis() : +r.at; if (t <= reqDone) return;
+    if (d.id !== await owner()) return;
+    reqDone = t;
+    if (r.agent === "watcher") runWatcher("Kareem pressed the button");
+    else if (r.agent === "coach") runCoach("Kareem pressed the button");
+    else if (r.agent === "designer" && r.task) runDesigner(r.task);
+  }
+
+  // —— automatic: a daily Watcher report (from 8:00 Cairo), then the Coach's review on Sundays and Wednesdays ——
+  let autoAt = 0;
+  async function auto() {
+    if (Date.now() - autoAt < 10 * 60000) return; autoAt = Date.now();
+    try {
+      if (!(await owner())) return;
+      const { crew } = await state(); const day = cairoDay();
+      if (cairoHour() < 8) return;
+      if (!crew.watcher || !crew.watcher.at || cairoDay(crew.watcher.at) !== day) await runWatcher("daily report");
+      const dow = new Date(Date.now() + 2 * 3600e3).getUTCDay();
+      if ((dow === 0 || dow === 3) && (!crew.coach || !crew.coach.at || cairoDay(crew.coach.at) !== day)) await runCoach("twice-weekly review");
+    } catch (e) { console.log("crew auto failed:", cap(e.message, 120)); }
+  }
+
+  return { prefix, runWatcher, runDesigner, runCoach, updateBrain, onReq, auto };
+}
