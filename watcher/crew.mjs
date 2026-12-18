@@ -498,9 +498,17 @@ Only ideas that can be taught by instructions (no code / new tools), max 5, skip
     return ok.length ? `تمام يا بشمهندس، اتسجّلت موافقتك ✅ — الكوتش هيعلّم: ${ok.map(n => n.x.skill + " لـ " + (AGENTS[n.x.for] ? AGENTS[n.x.for].name : n.x.for)).join("، ")}. والذاكرة حفظت قرارك.`
       : "تمام يا بشمهندس، مفيش حاجة هتتعلّم ❌ — والذاكرة حفظت قرارك.";
   }
+  // v61 (Kareem: «علامة X جنب السكيل تمسحها، كأنها ما اتعلمتش لحد»): removed skills leave every member's prompt and are never proposed again
+  async function unteach(k, skill) {
+    const { crew } = await state(); const T = { ...(crew.skillsTaught || {}) };
+    T[k] = (T[k] || []).filter(x => x.skill !== skill);
+    const r = await ownerDoc(); if (!r) return;
+    await r.set({ crew: { skillsTaught: T, skillsRejected: [...(crew.skillsRejected || []), skill].slice(-40), skillsRemoved: [...(crew.skillsRemoved || []), skill].slice(-40) } }, { merge: true });
+    await log("coach", "Kareem removed a taught skill", `${skill} (${k})`, 0, true);
+  }
   async function seedEgy() {
     const { crew } = await state(); const all = (crew.skillsTaught || {}).all || [];
-    if (all.some(x => x.skill === "العامية المصرية")) return;
+    if (all.some(x => x.skill === "العامية المصرية") || (crew.skillsRemoved || []).includes("العامية المصرية")) return;
     const r = await ownerDoc(); if (!r) return;
     await r.set({ crew: { skillsTaught: { ...(crew.skillsTaught || {}), all: [...all, { skill: "العامية المصرية", lesson: "Talk to Kareem only in pure Egyptian colloquial Arabic (Cairo), never MSA or Gulf words — follow the Language rule exactly.", at: Date.now() }] } } }, { merge: true });
     console.log("crew: Egyptian dialect skill taught to everyone");
@@ -537,6 +545,7 @@ Only ideas that can be taught by instructions (no code / new tools), max 5, skip
     else if (r.agent === "memory" && r.task) runMemory(r.task, "app");
     else if (r.agent === "memory" && r.forget) { memCol.doc(String(r.forget)).delete().then(mirrorMems).catch(() => {}); }
     else if (r.agent === "warm" && AGENTS[r.task]) { const { brain, crew } = await state(); warmUp && warmUp("chat-" + r.task, stableSystem(r.task) + CHAT_NOTE(r.task), "haiku"); }
+    else if (r.agent === "unteach" && r.k && r.skill) unteach(String(r.k), String(r.skill)).catch(e => console.log("unteach failed:", e.message));
     else if (r.agent === "skills") decideSkills(r.id, r.approve === "all" ? "all" : (r.approve || []), r.words || "", "app button");
     else if (r.agent === "researcher") startResearch(r.task || "", r.mode === "skills" ? "skills" : "search");
   }
