@@ -490,6 +490,7 @@ Rules:
               text = (await leadAnswer({ ...d, q: (who.length > 1 ? `[Group chat with the whole crew; ${who.filter(x => x !== "hayam").map(x => NM[x]).join(", ")} answer their own parts themselves — you answer only for yourself in one or two short lines, never on their behalf, never «التيم كله هيرد»] ` : "[Group chat with the whole crew; you were picked to answer] ") + d.q }, hp, activity)).a;
             } else text = (await crew.chat(a, d.q, prev.map(p => ({ q: p.q, a: ((p.replies || []).find(r => r.from === a) || {}).a || "" })).filter(p => p.a), { call: !!d.call, group: true })).a;
           } catch (e) { text = "معلش، ماقدرتش أرد دلوقتي."; console.log(`group reply (${a}) failed:`, e.message.slice(0, 120)); }
+          text = String(text || "").replace(/\n*\s*(📎\s*)?المصدر\s*:[^\n]*$/gm, "").trim();   // no «المصدر: …» line in a group reply
           replies.push({ from: a, a: text });
           await doc.ref.update({ replies: who.map(x => replies.find(r => r.from === x)).filter(Boolean) }).catch(() => {});
         }));
