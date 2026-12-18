@@ -14,14 +14,28 @@
   "plugins": {
     "FirebaseAuthentication": {
       "skipNativeAuth": true,
-      "providers": ["google.com"]
+      "providers": [
+        "google.com"
+      ]
     },
     "FirebaseMessaging": {
-      "presentationOptions": ["badge", "sound", "alert"]
+      "presentationOptions": [
+        "badge",
+        "sound",
+        "alert"
+      ]
     },
     "SplashScreen": {
       "launchAutoHide": true,
       "backgroundColor": "#0B1220"
+    },
+    "BackgroundRunner": {
+      "label": "com.kareem.qaqcmonitor.battery",
+      "src": "runners/background.js",
+      "event": "checkIn",
+      "repeat": true,
+      "interval": 15,
+      "autoStart": true
     }
   }
 }

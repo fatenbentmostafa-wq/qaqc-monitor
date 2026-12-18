@@ -12,6 +12,7 @@ const SUBJECTS = [
 // WhatsApp to Kareem via CallMeBot (free, personal use: messages go to his own number).
 // Secrets WHATSAPP_PHONE (+20…) and CALLMEBOT_APIKEY — added by Kareem; never printed.
 export async function whatsapp(text, phone, key) {
+  return false;   // v58: Kareem turned WhatsApp off («مش شغالة ومش عايزها») — nothing is sent any more
   phone = String(phone || process.env.WHATSAPP_PHONE || "").replace(/[^\d+]/g, ""); key = String(key || process.env.CALLMEBOT_APIKEY || "").trim();
   if (!phone || !key) return false;
   for (let i = 0; i < 3; i++) {
@@ -27,6 +28,7 @@ export async function whatsapp(text, phone, key) {
 }
 // who gets WhatsApp: allowed members who turned it on in the app (tokens/{uid}.wa)
 export async function waTargetsFrom(db) {
+  return [];   // v58: WhatsApp off
   const app = (await db.collection("config").doc("app").get()).data() || {};
   const allowed = new Set([...(app.emails || []), app.ownerEmail || ""].map(x => String(x).toLowerCase()));
   return (await db.collection("tokens").get()).docs.map(d => d.data())
