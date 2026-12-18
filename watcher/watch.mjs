@@ -5,6 +5,18 @@ import admin from "firebase-admin";
 import { readFileSync } from "node:fs";
 import { makeKB } from "./kb.mjs";
 import { makeCRM, whatsapp, waTargetsFrom } from "./crm.mjs";
+
+// 🔒 Kareem's rule (Dec 18 2026): the app NEVER changes anything on his Zoho (WorkDrive folder or Mail) — under any circumstances.
+// Besides the read-only OAuth scopes, every request to Zoho goes through this guard: only reading (GET) is let through;
+// the one exception is the sign-in token exchange at accounts.zoho.com. Anything else is refused before it leaves the server.
+{ const realFetch = globalThis.fetch;
+  globalThis.fetch = (url, opts = {}) => {
+    const u = String(url && url.url || url), m = String(opts.method || "GET").toUpperCase();
+    if (/(^|\.)zoho(apis)?\.(com|eu|in|com\.au|jp|sa)\b/i.test(new URL(u, "https://x").hostname) && m !== "GET" && !/^https:\/\/accounts\.zoho\.[a-z.]+\/oauth\/v2\/token/i.test(u))
+      return Promise.reject(new Error("blocked: the app never changes anything on Zoho (Kareem's rule)"));
+    return realFetch(url, opts);
+  };
+}
 const CONF = JSON.parse(readFileSync(new URL("./config.json", import.meta.url), "utf8"));
 
 const ACC = process.env.ZOHO_ACCOUNTS || "https://accounts.zoho.com";

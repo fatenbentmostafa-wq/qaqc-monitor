@@ -168,6 +168,7 @@ A **read-only notification app**. It watches one Zoho WorkDrive folder and every
 - For UI changes, show Kareem a real screenshot.
 
 ## Hard rules
+- **NEVER change anything on Kareem's Zoho (WorkDrive folder or Mail), under any circumstances** (Kareem, Dec 18 2026). Read-only scopes only; `watch.mjs` wraps `fetch` so any non-GET request to a Zoho host is refused (only the token exchange at accounts.zoho is allowed). Never add a write/upload/move/delete/rename/send call to Zoho, for any crew member or feature.
 - Never type passwords, keys or tokens, and never create accounts or projects for him. He does that himself; you only tell him the secret name and the role it needs.
 - Don't control his computer.
 - **No tests on his account without his permission** (Kareem, Dec 16 2026): never write test questions, refreshes or any other probe into his Firestore data (`ask`, `tokens`, …) unless he says yes first — even hidden ones (`probe:true`). Ask him, and say what the test will do.
