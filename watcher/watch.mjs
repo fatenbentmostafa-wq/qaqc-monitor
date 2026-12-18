@@ -351,6 +351,7 @@ async function main() {
   // 🧠 crew buttons in the app (owner only): tokens/{owner}.crewReq = {agent, task, at}
   const unsubCrew = db.collection("tokens").where("crewReq.at", ">", admin.firestore.Timestamp.fromMillis(start - 60000)).onSnapshot(q => {
     for (const d of q.docs) KB.crew.onReq(d).catch(e => console.log("crew req failed:", e.message));
+    for (const d of q.docs) KB.crew.personaReq(d).catch(e => console.log("persona req failed:", e.message));
   }, e => console.log("crew listen failed:", e.message));
   // usage of the owner's Claude subscription straight from Anthropic's servers (the limits they report), every 10 min
   let usageAt = 0;

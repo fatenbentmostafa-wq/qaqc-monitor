@@ -12,6 +12,7 @@ import { join } from "node:path";
 const XLSX = require("xlsx");
 const mammoth = require("mammoth");
 import { makeCrew } from "./crew.mjs";
+import { makePersona } from "./persona.mjs";
 
 const TEXT_CAP = 280000;          // chars kept per file (Firestore docs are max 1 MB; Arabic is 2 bytes/char)
 const PER_SCAN = +(process.env.KB_PER_SCAN || 40);   // files indexed per scan (the first full pass takes a few scans)
@@ -882,6 +883,30 @@ Report in English, concise: 1) title + creator; 2) the main idea in 3–5 lines;
     return await askGemini(gk, system, [{ role: "user", content: prompt }]);
   }
   const crew = makeCrew({ db, admin, llm: crewLLM, watch: watchVideo, owner: ownerId, kbData: async q => retrieve(await loadCache(), q, 12000).context });
+
+  // 👩 Hayam's profile (photo, look, personality) + 🖼️ app icon from the phone (v42)
+  async function geminiParts(parts) {
+    const gk = process.env.GEMINI_API_KEY; if (!gk) throw new Error("no Gemini key"); let lastErr;
+    for (const model of (await geminiList(gk)).filter(m => !/lite/.test(m)).slice(0, 4).concat("gemini-2.5-flash")) {
+      try {
+        const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, { method: "POST", headers: { "x-goog-api-key": gk, "content-type": "application/json" },
+          body: JSON.stringify({ contents: [{ role: "user", parts }], generationConfig: { maxOutputTokens: 600, temperature: 0.3 } }) });
+        const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error("Gemini " + r.status);
+        const t = (j.candidates?.[0]?.content?.parts || []).map(p => p.text || "").join("").trim(); if (t) return t; throw new Error("empty");
+      } catch (e) { lastErr = e; }
+    }
+    throw lastErr;
+  }
+  const personaM = makePersona({ db, admin, gemini: geminiParts, crew });
+  let personaDone = Date.now() - 60000;
+  async function personaReq(d) {
+    const r = d.get("crewReq"); if (!r || !r.at || !["persona", "icon"].includes(r.agent)) return;
+    const t = r.at.toMillis ? r.at.toMillis() : +r.at; if (t <= personaDone) return;
+    if (d.id !== await ownerId()) return;
+    personaDone = t;
+    if (r.agent === "persona") await personaM.onPersona(d.ref, d); else await personaM.onIcon(d.ref, d);
+  }
+  crew.personaReq = personaReq;
 
   async function answerPending(items) {
     const q = await db.collection("ask").where("status", "==", "new").limit(10).get();

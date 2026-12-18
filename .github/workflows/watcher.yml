@@ -21,7 +21,7 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  contents: read
+  contents: write   # v42: the app icon Kareem picks in the app is committed by the watcher
   actions: write   # to queue the next run right away (always-on watcher, so «🔄 حدّث دلوقتي» answers within seconds)
 
 jobs:
@@ -49,6 +49,7 @@ jobs:
           ZOHO_CLIENT_SECRET: ${{ secrets.ZOHO_CLIENT_SECRET }}
           ZOHO_GRANT_CODE: ${{ secrets.ZOHO_GRANT_CODE }}
           LOOP_MIN: ${{ inputs.loop_min || '115' }}
+          GH_TOKEN: ${{ github.token }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           WHATSAPP_PHONE: ${{ secrets.WHATSAPP_PHONE }}
