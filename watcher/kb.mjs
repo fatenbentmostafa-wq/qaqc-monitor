@@ -470,7 +470,8 @@ Rules:
     const t0 = Date.now();
     const to = String(d.to || "hayam"), isOwner = d.uid && d.uid === await ownerId().catch(() => "");
     // what Kareem says to anyone in the crew (Hayam too) is filed by the Memory in the background → Hayam approves → reaches who needs it
-    const fileIt = () => { if (isOwner && d.q && !d.probe) crew.fileChat(to, d.q).then(r => r && r.n ? doc.ref.update({ mem: String(r.msg || "").slice(0, 300) }) : null).catch(e => console.log("memory filing failed:", e.message)); };
+    const SAVE = /(احفظ|إحفظ|سجّل|سجل عندك|افتكر|إفتكر|خلّي في بالك|خلي في بالك|متنساش|ما تنساش|انسي|انسى|إنسى)/;   // v55: the Memory keeps only what Kareem asks to keep
+    const fileIt = () => { if (isOwner && d.q && !d.probe && SAVE.test(d.q)) crew.fileChat(to, d.q).then(r => r && r.n ? doc.ref.update({ mem: String(r.msg || "").slice(0, 300) }) : null).catch(e => console.log("memory filing failed:", e.message)); };
     if (to === "team") {   // 👥 group chat: the crew member(s) the message concerns answer, each in their own bubble (owner only)
       try {
         if (!isOwner) throw new Error("not-owner");
@@ -521,7 +522,7 @@ Rules:
       }
       return;
     }
-    if (isOwner && (d.want || "claude") === "claude" && to === "hayam") {
+    if (isOwner && (d.want || "claude") === "claude" && (to === "hayam" || to === "researcher" || to === "team")) {
       try {
         const quick = await crew.quickSkillsAnswer(d.q);
         if (quick) { await doc.ref.update({ status: "done", a: quick, src: [], ms: Date.now() - t0, engine: "claude-sub", doneAt: admin.firestore.FieldValue.serverTimestamp() }); console.log(`skills answer recorded in ${Date.now() - t0} ms`); return; }
