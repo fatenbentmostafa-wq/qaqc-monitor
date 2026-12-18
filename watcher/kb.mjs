@@ -21,8 +21,33 @@ const SHEET = ["xlsx", "xlsm", "xls", "csv", "ods", "zohosheet"];
 const DOC = ["docx", "zohowriter"];
 const PDF = ["pdf"];
 const TXT = ["txt", "md", "json", "xml"];
+const SLIDES = ["pptx", "ppsx", "potx", "pptm"];   // PowerPoint (v36: the Coach found Hayam couldn't read decks)
 const extOf = n => { const m = /\.([a-z0-9]{1,9})$/i.exec(n || ""); return m ? m[1].toLowerCase() : ""; };
-const supported = n => { const e = extOf(n); return SHEET.includes(e) || DOC.includes(e) || PDF.includes(e) || TXT.includes(e); };
+const supported = n => { const e = extOf(n); return SHEET.includes(e) || DOC.includes(e) || PDF.includes(e) || TXT.includes(e) || SLIDES.includes(e); };
+// PowerPoint → text: a pptx is a zip; SheetJS's CFB reads zips. Each slide: its paragraphs, tables as «a | b | c» rows, then the speaker notes.
+const unxml = t => t.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(+n)).replace(/&amp;/g, "&");
+const paraText = x => (x.match(/<a:p[ >][\s\S]*?<\/a:p>/g) || []).map(p => unxml((p.match(/<a:t>([^<]*)<\/a:t>/g) || []).map(t => t.slice(5, -6)).join(""))).filter(l => l.trim());
+function slideText(xml) {
+  const rows = [];
+  xml = xml.replace(/<a:tr[ >][\s\S]*?<\/a:tr>/g, tr => { rows.push((tr.match(/<a:tc[ >][\s\S]*?<\/a:tc>/g) || []).map(tc => paraText(tc).join(" ")).join(" | ")); return `<a:p><a:t>@@ROW${rows.length - 1}@@</a:t></a:p>`; });
+  return paraText(xml).map(l => l.replace(/@@ROW(\d+)@@/g, (_, i) => rows[+i])).join("\n");
+}
+function pptxText(buf) {
+  const z = XLSX.CFB.read(buf, { type: "buffer" });
+  const num = p => +(/(\d+)\.xml$/.exec(p) || [0, 0])[1];
+  const get = p => { const e = XLSX.CFB.find(z, p); return e && e.content ? Buffer.from(e.content).toString("utf8") : ""; };
+  const slides = z.FullPaths.filter(p => /ppt\/slides\/slide\d+\.xml$/.test(p)).sort((a, b) => num(a) - num(b));
+  let out = "";
+  for (const sp of slides) {
+    const n = num(sp), body = slideText(get(sp));
+    const rel = (/notesSlides\/(notesSlide\d+\.xml)/.exec(get(z.FullPaths.find(p => new RegExp(`ppt/slides/_rels/slide${n}\\.xml\\.rels$`).test(p)) || "")) || [])[1];
+    const notesP = rel && z.FullPaths.find(p => p.endsWith("ppt/notesSlides/" + rel));
+    const notes = notesP ? paraText(get(notesP)).filter(l => !/^\d+$/.test(l.trim())).join(" ") : "";
+    out += `\n--- slide ${n} ---\n${body}${notes ? "\n(notes: " + notes + ")" : ""}\n`;
+    if (out.length > TEXT_CAP) break;
+  }
+  return out;
+}
 
 export function makeKB({ db, admin, zget, API, pathOf }) {
   const kbCol = db.collection("kb"), metaRef = db.collection("private").doc("kbmeta");
@@ -53,6 +78,7 @@ export function makeKB({ db, admin, zget, API, pathOf }) {
       return out;
     }
     if (DOC.includes(e)) return (await mammoth.extractRawText({ buffer: buf })).value || "";
+    if (SLIDES.includes(e)) return pptxText(buf);
     if (PDF.includes(e)) {
       const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
       const doc = await pdfjs.getDocument({ data: new Uint8Array(buf), useSystemFonts: true, disableFontFace: true }).promise;
@@ -489,8 +515,10 @@ ${d.q}`;
     return q.docs.map(d => ({ id: d.id, ...d.data() })).filter(m => m.status !== "rejected");
   }
   const TOOLS = [
-    { name: "search_files", description: "Keyword search over the text of all files in the QA-QC WorkDrive folder (Excel sheets as CSV, PDFs, Word). Returns the best matching excerpts with file names, paths and modified dates. Use specific words: building numbers like B448, zone codes like 3A-1, file or sheet names.",
+    { name: "search_files", description: "Keyword search over the text of all files in the QA-QC WorkDrive folder (Excel sheets as CSV, PDFs, Word, PowerPoint slides). Returns the best matching excerpts with file names, paths and modified dates. Use specific words: building numbers like B448, zone codes like 3A-1, file or sheet names.",
       input_schema: { type: "object", properties: { query: { type: "string" } }, required: ["query"] } },
+    { name: "read_file", description: "Read ONE whole file from the folder, not just excerpts: Excel (every sheet as CSV rows), Word, PDF, PowerPoint (each slide's text, tables as «a | b» rows, and notes), text. Give part of its file name or folder path (e.g. «QA-QC_Dashboard», «leakage», «B448 report»); the newest matching version is read unless you say a date. Use it whenever the question is about a specific file, report, dashboard or presentation, and before quoting numbers from it. Big files come in parts of ~50k chars: pass part 2, 3… to read on.",
+      input_schema: { type: "object", properties: { name: { type: "string", description: "Part of the file name or path" }, part: { type: "integer", description: "1 = start (default)" } }, required: ["name"] } },
     { name: "ask_gemini", description: "Ask the Gemini helper model. It reads a much LARGER amount of the folder's files (about 4x more text than search_files) for the given search words and answers your question. Use it for heavy reading: totals across many files, long reports, comparing versions, or when search_files wasn't enough. Check its answer before you use it.",
       input_schema: { type: "object", properties: { question: { type: "string", description: "What you want Gemini to find out, precisely" }, search_words: { type: "string", description: "Words to pick which files Gemini reads" } }, required: ["question"] } },
     { name: "recent_activity", description: "The latest changes in the WorkDrive folder (added / edited / renamed / moved / deleted, who and when).", input_schema: { type: "object", properties: { limit: { type: "integer" } } } },
@@ -513,7 +541,7 @@ Your persona (Kareem made it up, for fun): a 30-year-old Egyptian woman named Ha
 You think carefully about what the user really asks, use your tools to get facts from the department's files, e-mails and folder activity, and answer.
 - Answer in Egyptian Arabic, short and clear, formatted for a phone: plain text, "- " lists, **bold** only for key values. No tables, no headings.
 - Base facts only on tool results and the memory below; never invent numbers. If something isn't found, say so and say where it might be.
-- Use search_files first. If you need to read a lot (totals, long reports, many files), use ask_gemini — Gemini is your helper; verify what it says against what you know before passing it on, and say briefly when a figure came from it.
+- Reading files: when the question is about a specific file / report / dashboard / presentation (.pptx), use read_file to read that WHOLE file (all sheets, all slides) before answering — excerpts can miss rows. To find which file, use search_files. Use search_files for questions across many files. If you need to read a lot (totals, long reports, many files), use ask_gemini — Gemini is your helper; verify what it says against what you know before passing it on, and say briefly when a figure came from it.
 - Memory: anything Kareem wants kept, changed or forgotten, or wants the team to know → save_memory (it goes to «الذاكرة», who files it and proposes routing; you approve it; then it reaches the members). Confirm in one line with what she says. Only use forget_memory for a direct delete by id.
 - Prefer the newest file version unless asked otherwise. End with «المصدر:» and the file names you used when you used files.
 - You are read-only for the files: you can't change, send or delete anything in WorkDrive or e-mail.
@@ -529,6 +557,17 @@ You think carefully about what the user really asks, use your tools to get facts
 
   async function runTool(name, input, ctx) {
     try {
+      if (name === "read_file") {
+        const q = norm(input.name).split(/\s+/).filter(Boolean); if (!q.length) return "give a file name";
+        const hits = Object.entries(ctx.kb).filter(([, d]) => d.text).map(([id, d]) => { const t = norm(d.path + " / " + d.n); return [id, d, q.filter(w => t.includes(w)).length]; })
+          .filter(x => x[2] === q.length).sort((a, b) => (norm(a[1].n).includes(q.join(" ")) ? 0 : 1) - (norm(b[1].n).includes(q.join(" ")) ? 0 : 1) || b[1].m - a[1].m);
+        if (!hits.length) return "(no file matches «" + input.name + "» — try fewer words, or search_files)";
+        const [id, d] = hits[0]; ctx.used.add(id);
+        const part = Math.max(1, +input.part || 1), size = 50000, parts = Math.ceil(d.text.length / size) || 1;
+        const others = hits.slice(1, 6).map(([, x]) => `- ${x.path} / ${x.n} (${new Date(x.m).toISOString().slice(0, 10)})`).join("\n");
+        return `[File: ${d.path} / ${d.n} | modified ${new Date(d.m).toISOString().slice(0, 16).replace("T", " ")} by ${d.by} | part ${part} of ${parts}]\n` +
+          d.text.slice((part - 1) * size, part * size) + (part < parts ? `\n\n(… more: call read_file again with part ${part + 1})` : "") + (others ? `\n\nOther matching files:\n${others}` : "");
+      }
       if (name === "search_files") { const r = retrieve(ctx.kb, String(input.query || ""), 18000); r.files.forEach(f => ctx.used.add(f)); return r.context || "(no match)"; }
       if (name === "ask_gemini") {
         const gk = process.env.GEMINI_API_KEY; if (!gk) return "(Gemini helper not available)";
