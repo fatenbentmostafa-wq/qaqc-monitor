@@ -423,6 +423,39 @@ Rules:
     const to = String(d.to || "hayam"), isOwner = d.uid && d.uid === await ownerId().catch(() => "");
     // what Kareem says to anyone in the crew (Hayam too) is filed by the Memory in the background → Hayam approves → reaches who needs it
     const fileIt = () => { if (isOwner && d.q && !d.probe) crew.fileChat(to, d.q).then(r => r && r.n ? doc.ref.update({ mem: String(r.msg || "").slice(0, 300) }) : null).catch(e => console.log("memory filing failed:", e.message)); };
+    if (to === "team") {   // 👥 group chat: the crew member(s) the message concerns answer, each in their own bubble (owner only)
+      try {
+        if (!isOwner) throw new Error("not-owner");
+        const prev = (await db.collection("ask").where("uid", "==", d.uid).get()).docs.map(x => x.data())
+          .filter(x => x.status === "done" && x.to === "team" && x.at && d.at && x.at.toMillis() < d.at.toMillis())
+          .sort((a, b) => a.at.toMillis() - b.at.toMillis()).slice(-4);
+        const who = await crew.route(d.q, prev);
+        await doc.ref.update({ route: who });
+        const NM = { hayam: "👩 هيام", memory: "🗂️ الذاكرة", watcher: "👁️ المراقب", designer: "📐 المصمم", researcher: "🔎 الباحث", coach: "🎓 الكوتش" };
+        const replies = [];
+        await Promise.all(who.map(async a => {
+          let text;
+          try {
+            if (a === "hayam") {
+              d._ref = doc.ref;
+              const hp = prev.map(p => ({ ...p, a: (p.replies || []).map(r => `${NM[r.from] || r.from}: ${r.a}`).join("\n\n") || p.a }));
+              text = (await leadAnswer({ ...d, q: (who.length > 1 ? `[Group chat with the whole crew; ${who.filter(x => x !== "hayam").map(x => NM[x]).join(", ")} answer their own parts — you answer yours only] ` : "[Group chat with the whole crew; you were picked to answer] ") + d.q }, hp, activity)).a;
+            } else text = (await crew.chat(a, d.q, prev.map(p => ({ q: p.q, a: ((p.replies || []).find(r => r.from === a) || {}).a || "" })).filter(p => p.a), { call: !!d.call, group: true })).a;
+          } catch (e) { text = "معلش، ماقدرتش أرد دلوقتي."; console.log(`group reply (${a}) failed:`, e.message.slice(0, 120)); }
+          replies.push({ from: a, a: text });
+          await doc.ref.update({ replies: who.map(x => replies.find(r => r.from === x)).filter(Boolean) }).catch(() => {});
+        }));
+        const ordered = who.map(x => replies.find(r => r.from === x)).filter(Boolean);
+        const a = ordered.length === 1 ? ordered[0].a : ordered.map(r => `${NM[r.from]}:\n${r.a}`).join("\n\n");
+        await doc.ref.update({ status: "done", a, replies: ordered, src: [], ms: Date.now() - t0, engine: "crew-team", doneAt: admin.firestore.FieldValue.serverTimestamp() });
+        console.log(`group chat answered by ${who.join(",")} in ${Date.now() - t0} ms`);
+        if (!who.includes("memory")) fileIt();
+      } catch (e) {
+        console.log("group chat failed:", e.message.slice(0, 140));
+        await doc.ref.update({ status: "error", a: e.message === "not-owner" ? "الجروب لصاحب البرنامج بس." : "معلش، ماقدرتش أرد دلوقتي — جرّب تاني بعد شوية." });
+      }
+      return;
+    }
     if (to !== "hayam") {   // 💬 direct chat with one crew member (owner only)
       try {
         if (!isOwner) throw new Error("not-owner");

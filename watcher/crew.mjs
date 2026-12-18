@@ -340,6 +340,7 @@ Kareem is talking to you («${AGENTS[a].name}») directly, not through Hayam. An
     if (a === "coach") ctx = `## The lessons you gave the crew\n${JSON.stringify(crew.lessons || {})}` + (crew.coach && crew.coach.text ? `\n\n## Your last review (${fmt(crew.coach.at)})\n${cap(crew.coach.text, 2000)}\nGaps: ${(crew.coach.gaps || []).join(" | ")}` : "");
     const convo = (prev || []).map(p => `Kareem: ${cap(p.q, 400)}\nYou: ${cap(p.a, 700)}`).join("\n\n");
     const user = `Now: ${fmt(Date.now())} Cairo\n\n${ctx}\n\n` + (convo ? `## Earlier in this chat\n${convo}\n\n` : "") +
+      (opts.group ? "[GROUP CHAT: Kareem wrote this to the whole crew (Hayam and the others are in the chat too); you were picked to answer the part that concerns you. Answer only your part, briefly.]\n" : "") +
       (opts.call ? "[LIVE VOICE CALL: your answer will be spoken. 1–3 short natural sentences, no lists.]\n" : "") + `## Kareem says\n${q}`;
     const t0 = Date.now();
     let out = String(await llm(agentSystem(a, brain, crew) + CHAT_NOTE(a), user, a === "designer" ? "sonnet" : "haiku") || "").trim();
@@ -351,10 +352,29 @@ Kareem is talking to you («${AGENTS[a].name}») directly, not through Hayam. An
     await log(a, "chat: " + q, out, Date.now() - t0, true);
     return { a: cap(out, 9000), engine: "crew-" + a };
   }
+  // —— 👥 group chat (v38): Kareem talks to the whole crew at once; a quick router picks who answers ——
+  const WHO = { hayam: "هيام — the manager; questions about the department's files, CRM e-mails, buildings, the folder, general talk, anything unclear",
+    memory: "الذاكرة — when he ONLY wants something remembered/forgotten (احفظ / افتكر / انسى) and asks nothing else",
+    watcher: "المراقب — the system/server/scanner status, problems, what's broken, health of the app",
+    designer: "المصمم — designing QC checklists, NCR/ITP forms, templates, dashboards",
+    researcher: "الباحث — web search: buying, prices, offers, installments, reviews, new skills/tools",
+    coach: "الكوتش — how the crew performs, training them, lessons, what skills are missing" };
+  async function route(q, prev) {
+    try {
+      const raw = await llm(`You route a message in a GROUP CHAT between Eng. Kareem and his AI crew. Pick who must answer.
+Crew:\n${Object.entries(WHO).map(([k, v]) => `- ${k}: ${v}`).join("\n")}
+Rules: if he addresses someone by name (هيام، يا مصمم، الباحث، الكوتش، المراقب، الذاكرة, «يا جماعة/كلكم» = all relevant), they answer. Otherwise pick by topic: whoever the question or the information concerns. Usually ONE; at most 3 when the message really has several parts for different members. If unsure → hayam.
+Return ONLY JSON: {"to": ["designer"]}`, (prev && prev.length ? `Earlier in the group (for follow-ups):\n${prev.slice(-2).map(p => `Kareem: ${cap(p.q, 200)} → answered by: ${(p.replies || []).map(r => r.from).join(", ") || "hayam"}`).join("\n")}\n\n` : "") + `Kareem now says: ${cap(q, 1500)}`, "haiku");
+      const j = JSON.parse((/\{[\s\S]*\}/.exec(raw) || ["{}"])[0]);
+      const to = [...new Set((j.to || []).filter(a => WHO[a]))].slice(0, 3);
+      return to.length ? to : ["hayam"];
+    } catch { return ["hayam"]; }
+  }
+
   // what Kareem said in any chat → the Memory files it (if worth keeping) → Hayam approves → it reaches who needs it
   async function fileChat(a, q) {
-    const who = a === "hayam" ? "Hayam (the manager)" : `«${AGENTS[a].name}» (${a})`;
-    const msg = await runMemory(`[Kareem said this to ${who} in a direct chat in the app. File only what is worth keeping as a reference (facts, instructions, preferences, rules, decisions, deadlines). Plain questions or chit-chat → no items. Anything about how ${a} should work must include "${a}" in for.]\n${q}`, "chat:" + a);
+    const who = a === "hayam" ? "Hayam (the manager)" : a === "team" ? "the whole crew in the group chat" : `«${AGENTS[a].name}» (${a})`;
+    const msg = await runMemory(`[Kareem said this to ${who} in a direct chat in the app. File only what is worth keeping as a reference (facts, instructions, preferences, rules, decisions, deadlines). Plain questions or chit-chat → no items. ${a === "team" ? "Route each piece to the member(s) it concerns." : `Anything about how ${a} should work must include "${a}" in for.`}]\n${q}`, "chat:" + a);
     return { msg, n: lastFiled };
   }
 
@@ -403,5 +423,5 @@ Kareem is talking to you («${AGENTS[a].name}») directly, not through Hayam. An
     } catch (e) { console.log("crew auto failed:", cap(e.message, 120)); }
   }
 
-  return { chat, fileChat, prefix, runWatcher, runDesigner, runCoach, startResearch, runMemory, mirrorMems, updateBrain, onReq, auto };
+  return { chat, fileChat, route, prefix, runWatcher, runDesigner, runCoach, startResearch, runMemory, mirrorMems, updateBrain, onReq, auto };
 }
