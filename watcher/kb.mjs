@@ -273,13 +273,15 @@ export function makeKB({ db, admin, zget, API, pathOf }) {
     while (out.length > 3) { const l = out.pop(); out[out.length - 1] += " " + l; }
     return out;
   }
-  async function ttsOne(key, text) {
+  // each crew member has their own voice (v41), so in a call Kareem knows who is talking
+  const VOICES = { hayam: process.env.QA_VOICE || "Sulafat", memory: "Kore", watcher: "Charon", designer: "Orus", researcher: "Puck", coach: "Fenrir" };
+  async function ttsOne(key, text, voice) {
     let err = "";
     for (const model of ttsModels) for (let t = 0; t < 3; t++) {
       const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, { method: "POST",
         headers: { "x-goog-api-key": key, "content-type": "application/json" },
         body: JSON.stringify({ contents: [{ parts: [{ text }] }],   // the answer only — any instruction here gets read out loud
-          generationConfig: { responseModalities: ["AUDIO"], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: process.env.QA_VOICE || "Sulafat" } } } } }) });
+          generationConfig: { responseModalities: ["AUDIO"], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice || VOICES.hayam } } } } }) });
       const j = await r.json().catch(() => ({}));
       const part = (j.candidates?.[0]?.content?.parts || []).find(p => p.inlineData);
       if (r.ok && part) return { b: Buffer.from(part.inlineData.data, "base64"), mime: part.inlineData.mimeType || "" };
@@ -327,11 +329,24 @@ export function makeKB({ db, admin, zget, API, pathOf }) {
     const text = String(d.crew === "researcher" ? ((/🗣️\s*الخلاصة[»:：\s]*([\s\S]*?)(?=«?(?:🛒|⭐|💡|🧩)|$)/.exec(d.a || "") || [])[1] || String(d.a || "").slice(0, 400)) + "\nالتفاصيل واللينكات مكتوبة في الشات." : d.a || "").replace(/^ℹ️[^\n]*\n+/, "").replace(/https?:\/\/\S+/g, "").replace(/[*_#>`|~]/g, "").replace(/\n{2,}/g, "\n").trim().slice(0, 1400);
     if (!text) return fail("empty");
     if (!ttsModels) await speakModels(key);
-    const parts = sayChunks(text), t0 = Date.now();
+    const who = d.crew === "researcher" ? "researcher" : d.crew === "coach" ? "coach" : String(d.to || (/^crew-(\w+)/.exec(d.engine || "") || [])[1] || "hayam");
+    let parts = sayChunks(text).map(t => ({ t, v: VOICES[who] || VOICES.hayam }));
+    if (d.to === "team" && Array.isArray(d.replies) && d.replies.length) {   // group: each member speaks their own part in their own voice
+      const NMS = { hayam: "هيام", memory: "الذاكرة", watcher: "المراقب", designer: "المصمم", researcher: "الباحث", coach: "الكوتش" };
+      const multi = d.replies.length > 1;
+      parts = d.replies.slice(0, 3).flatMap(r => {
+        let t = String(r.a || "").replace(/https?:\/\/\S+/g, "").replace(/[*#_`>]/g, "").trim();
+        if (!multi) return sayChunks(t).map(x => ({ t: x, v: VOICES[r.from] || VOICES.hayam }));
+        if (t.length > 320) t = t.slice(0, 320).replace(/\s+\S*$/, "") + " … والباقي مكتوب في الشات.";
+        const ch = [NMS[r.from] + ": " + t];
+        return ch.map(x => ({ t: x, v: VOICES[r.from] || VOICES.hayam }));
+      });
+    }
+    const t0 = Date.now();
     await doc.ref.update({ tts: "working", sayCount: parts.length }).catch(() => {});
     const res = await Promise.all(parts.map(async (p, i) => {
       try {
-        const mp3 = await toMp3(await ttsOne(key, p));
+        const mp3 = await toMp3(await ttsOne(key, p.t, p.v));
         if (!mp3 || mp3.length > 700000) throw new Error(mp3 ? "too long" : "ffmpeg");
         await doc.ref.update({ ["say" + i]: mp3.toString("base64"), sayMime: "audio/mpeg" });
         return true;
