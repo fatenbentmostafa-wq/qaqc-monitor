@@ -1,5 +1,5 @@
 // QA-QC Monitor — offline support
-const VERSION = "v33";
+const VERSION = "v34";
 const SHELL = "shell-" + VERSION;
 const RUNTIME = "runtime-" + VERSION;
 const SHELL_FILES = ["./", "index.html", "manifest.webmanifest", "icon-192.png", "icon-512.png", ];

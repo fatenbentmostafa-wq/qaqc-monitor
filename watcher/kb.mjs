@@ -298,7 +298,7 @@ export function makeKB({ db, admin, zget, API, pathOf }) {
     const d = doc.data(); const key = process.env.GEMINI_API_KEY;
     const fail = why => doc.ref.update({ tts: "fail", ttsErr: String(why).slice(0, 120) }).catch(() => {});
     if (!key) return fail("no Gemini key");
-    const text = String(d.a || "").replace(/^ℹ️[^\n]*\n+/, "").replace(/https?:\/\/\S+/g, "").replace(/[*_#>`|~]/g, "").replace(/\n{2,}/g, "\n").trim().slice(0, 1400);
+    const text = String(d.crew === "researcher" ? ((/🗣️\s*الخلاصة[»:：\s]*([\s\S]*?)(?=«?(?:🛒|⭐|💡|🧩)|$)/.exec(d.a || "") || [])[1] || String(d.a || "").slice(0, 400)) + "\nالتفاصيل واللينكات مكتوبة في الشات." : d.a || "").replace(/^ℹ️[^\n]*\n+/, "").replace(/https?:\/\/\S+/g, "").replace(/[*_#>`|~]/g, "").replace(/\n{2,}/g, "\n").trim().slice(0, 1400);
     if (!text) return fail("empty");
     if (!ttsModels) await speakModels(key);
     const parts = sayChunks(text), t0 = Date.now();
@@ -483,6 +483,8 @@ ${d.q}`;
       input_schema: { type: "object", properties: { task: { type: "string" } }, required: ["task"] } },
     { name: "watcher_report", description: "Get the report of «المراقب» (your Watcher crew member, read-only): what happened in the system and the folder, problems on the server (scanner, index, e-mails vs dashboard, failed or slow answers) and how to fix/improve them. fresh=false returns his latest report at once; fresh=true makes a new one (~15 s).",
       input_schema: { type: "object", properties: { fresh: { type: "boolean" } } } },
+    { name: "ask_researcher", description: "Give a task to «الباحث» (your Researcher crew member), an expert in deep web research: shopping (best prices, offers, installments in Egypt, trusted sellers, reviews — e.g. «عايز أشتري ساعة Galaxy Watch8 Classic»), any question that needs the internet, or mode=skills to scout new skills/tools for the crew (the Coach then teaches them). It runs in the background (~2–5 min) and the full result (offers, links, reviews, advice) arrives by itself as a new message in Kareem's chat and is read aloud. So just tell Kareem in one short line that the Researcher is on it.",
+      input_schema: { type: "object", properties: { task: { type: "string", description: "Exactly what to research, with every detail Kareem gave (model, color, size, budget, city, cash or installments)" }, mode: { type: "string", enum: ["search", "skills"] } } } },
     { name: "coach_review", description: "Ask «الكوتش» (your Coach crew member) to review how you, the Watcher and the Designer have been doing, teach each one new lessons (they are applied automatically) and list missing skills. Takes ~30–60 s. Use when Kareem asks to review/train/improve the team.",
       input_schema: { type: "object", properties: {} } }
   ];
@@ -495,11 +497,12 @@ You think carefully about what the user really asks, use your tools to get facts
 - If the user asks you to remember / save / note something («احفظ», «افتكر», «خلي في بالك»), call save_memory with a clear, self-contained sentence, then confirm in one line. If they ask you to forget or change something saved, use forget_memory (and save the new version).
 - Prefer the newest file version unless asked otherwise. End with «المصدر:» and the file names you used when you used files.
 - You are read-only for the files: you can't change, send or delete anything in WorkDrive or e-mail.
-- 🧠 You are the BRAIN and manager of a crew of three (all read-only):
+- 🧠 You are the BRAIN and manager of a crew of four (all read-only):
   «المراقب» (watcher_report) watches the server and folder and reports problems + fixes to you;
   «المصمم» (ask_designer) designs QC checklists, forms, templates and dashboards for Kareem's QC work;
+  «الباحث» (ask_researcher) does deep web research — shopping deals, installments, prices, reviews, anything on the internet — and scouts new skills for the crew;
   «الكوتش» (coach_review) watches everyone's performance (including yours) and teaches each one lessons.
-  Delegate: design requests → ask_designer; "what's wrong / status / problems / the server" → watcher_report; "review / train / improve the team" → coach_review. Then answer Kareem yourself, as the manager.
+  Delegate: design requests → ask_designer; "what's wrong / status / problems / the server" → watcher_report; "review / train / improve the team" → coach_review; "buy / price / offers / search the internet / find out online" → ask_researcher (you have no web access yourself). Then answer Kareem yourself, as the manager.
 - Each message starts with the brain's profile database (who you are, who Kareem is, his work, projects, rules) and your Coach's lessons: follow them. When Kareem tells you something lasting about himself, his work, projects, you, or a rule, save it with update_brain (short memory notes still go to save_memory).`;
 
   async function runTool(name, input, ctx) {
@@ -527,6 +530,7 @@ You think carefully about what the user really asks, use your tools to get facts
         if (!input.fresh) { const c = ((await db.collection("tokens").doc(await ownerId()).get()).data() || {}).crew || {}; if (c.watcher && c.watcher.text) return `(report from ${new Date(c.watcher.at + 2 * 3600e3).toISOString().slice(0, 16).replace("T", " ")} Cairo)\n` + c.watcher.text; }
         return await crew.runWatcher("Hayam asked (Kareem's question)");
       }
+      if (name === "ask_researcher") return crew.startResearch(String(input.task || ""), input.mode === "skills" ? "skills" : "search");
       if (name === "coach_review") return await crew.runCoach("Hayam asked (Kareem's request)");
       return "unknown tool";
     } catch (e) { return "tool error: " + e.message.slice(0, 120); }
@@ -697,14 +701,15 @@ You think carefully about what the user really asks, use your tools to get facts
   // ===== 🧠 the crew (watcher / designer / coach) — each agent is one LLM call with its own role + the Coach's lessons =====
   async function ownerId() { await claudeKey(); if (!ownerUid) { try { ownerUid = ((await db.collection("config").doc("app").get()).data() || {}).owner || ""; } catch {} } return ownerUid; }
   // one-shot Claude Code call (owner's subscription), no tools
-  function cliOnce(token, system, prompt, model) {
+  function cliOnce(token, system, prompt, model, web) {
     return new Promise((resolve, reject) => {
       const dir = mkdtempSync(join(tmpdir(), "qa-crew-"));
-      const p = spawn("claude", ["-p", "--output-format", "json", "--model", process.env.QA_CREW_MODEL || model || "haiku", "--max-turns", "1",
+      const p = spawn("claude", ["-p", "--output-format", "json", "--model", process.env.QA_CREW_MODEL || model || "haiku", "--max-turns", web ? "40" : "1",
         "--append-system-prompt", system, "--strict-mcp-config", "--mcp-config", JSON.stringify({ mcpServers: {} }),
-        "--disallowedTools", "Bash,Edit,Write,MultiEdit,Read,Glob,Grep,WebFetch,WebSearch,Task,NotebookEdit,TodoWrite"],
+        ...(web ? ["--allowedTools", "WebSearch,WebFetch", "--disallowedTools", "Bash,Edit,Write,MultiEdit,Read,Glob,Grep,Task,NotebookEdit,TodoWrite"]
+          : ["--disallowedTools", "Bash,Edit,Write,MultiEdit,Read,Glob,Grep,WebFetch,WebSearch,Task,NotebookEdit,TodoWrite"])],
         { cwd: dir, env: { ...process.env, CLAUDE_CODE_OAUTH_TOKEN: token, ANTHROPIC_API_KEY: "" } });
-      let so = "", se = ""; const kill = setTimeout(() => p.kill("SIGKILL"), 150000);
+      let so = "", se = ""; const kill = setTimeout(() => p.kill("SIGKILL"), web ? 480000 : 150000);
       p.stdout.on("data", c => so += c); p.stderr.on("data", c => se = (se + c).slice(-300));
       p.on("error", e => { clearTimeout(kill); reject(e); });
       p.on("close", () => {
@@ -715,11 +720,32 @@ You think carefully about what the user really asks, use your tools to get facts
       p.stdin.end(prompt);
     });
   }
-  async function crewLLM(system, prompt, model) {
+  // Gemini with Google Search grounding (the researcher's fallback when Claude can't run)
+  async function geminiSearch(key, system, prompt) {
+    let lastErr;
+    for (const model of (await geminiList(key)).slice(0, 6)) {
+      try {
+        const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, { method: "POST",
+          headers: { "x-goog-api-key": key, "content-type": "application/json" },
+          body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents: [{ role: "user", parts: [{ text: prompt }] }],
+            tools: [{ google_search: {} }], generationConfig: { maxOutputTokens: 6000, temperature: 0.3 } }) });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error("Gemini " + r.status + ": " + (j.error?.message || "").slice(0, 100));
+        const c = j.candidates?.[0] || {};
+        let t = (c.content?.parts || []).map(p => p.text || "").join("").trim(); if (!t) throw new Error("empty");
+        const src = (c.groundingMetadata?.groundingChunks || []).map(g => g.web).filter(Boolean).slice(0, 8);
+        if (src.length && !/https?:\/\//.test(t)) t += "\n\n🔗 المصادر:\n" + src.map(w => `- ${w.title || ""}: ${w.uri}`).join("\n");
+        return t;
+      } catch (e) { lastErr = e; console.log("gemini search failed:", model, e.message.slice(0, 100)); }
+    }
+    throw lastErr || new Error("no gemini model");
+  }
+  async function crewLLM(system, prompt, model, opts = {}) {
     const key = await claudeKey();
-    if (/^sk-ant-oat/.test(key)) { try { return await cliOnce(key, system, prompt, model); } catch (e) { console.log("crew: claude failed → gemini:", e.message.slice(0, 120)); } }
-    else if (key) { try { return await askAnthropic(key, system, [{ role: "user", content: prompt }]); } catch (e) { console.log("crew: claude api failed → gemini:", e.message.slice(0, 120)); } }
+    if (/^sk-ant-oat/.test(key)) { try { return await cliOnce(key, system, prompt, model, !!opts.web); } catch (e) { console.log("crew: claude failed → gemini:", e.message.slice(0, 120)); } }
+    else if (key && !opts.web) { try { return await askAnthropic(key, system, [{ role: "user", content: prompt }]); } catch (e) { console.log("crew: claude api failed → gemini:", e.message.slice(0, 120)); } }
     const gk = process.env.GEMINI_API_KEY; if (!gk) throw new Error("no AI key");
+    if (opts.web) return await geminiSearch(gk, system, prompt);
     return await askGemini(gk, system, [{ role: "user", content: prompt }]);
   }
   const crew = makeCrew({ db, admin, llm: crewLLM, owner: ownerId, kbData: async q => retrieve(await loadCache(), q, 12000).context });

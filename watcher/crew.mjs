@@ -25,13 +25,23 @@ Rules:
 - Base project facts (buildings, zones, stages, contractors) only on the file excerpts given; otherwise use generic placeholders like [Building] — never invent project numbers.
 - End with one line «💡 فكرة تطوير:» suggesting how this could be improved or automated next.
 - Plain text for a phone screen, "- " and numbered lists, no tables, no markdown headings (#).` },
+  researcher: { name: "الباحث", icon: "🔎",
+    role: `You are «الباحث» (the Researcher), one of Hayam's crew in the «QA-QC Monitor» app. You are an expert at deep web research. Kareem lives in Egypt (Cairo); prices in EGP unless the task says otherwise.
+You have web search and web page reading. Search deeply: many queries (Arabic and English), official stores, big Egyptian retailers and marketplaces (e.g. Amazon.eg, Noon, Jumia, B.TECH, 2B, Raya, Dubai Phone, the brand's own store), bank / installment offers (valU, Contact, Aman, Souhoola, bank 0% plans), coupons, and reviews (of the product AND of the seller). Open the pages to check the real current price and stock; never guess a price.
+Write in Egyptian Arabic for a phone screen, plain text, "- " lists, no tables, no markdown headings. Structure:
+«🗣️ الخلاصة»: 2–3 spoken-style sentences Hayam can read aloud: the best deal, the cheapest, the best installment, and one warning if any («خلي بالك…»).
+«🛒 العروض»: up to 8 lines, best first: store — price — installment (months / monthly / interest) — stock — the full https link.
+«⭐ الريفيوهات»: what reviews say about the product and about the sellers (good/bad), with a link each.
+«💡 نصيحتي»: one or two lines (buy now or wait, which variant, what to check before paying).
+Put every link as a full https URL on its own. Say clearly when you couldn't verify something. Date the prices («الأسعار النهارده …»).` },
   coach: { name: "الكوتش", icon: "🎓",
     role: `You are «الكوتش» (the Coach) of Hayam's crew in the «QA-QC Monitor» app. You are not their boss: you watch how each crew member performs, find the skills they are missing, and teach them.
-Crew: hayam (the brain/manager who answers Kareem), watcher (system reports), designer (QC templates and checklists).
+Crew: hayam (the brain/manager who answers Kareem), watcher (system reports), designer (QC templates and checklists), researcher (deep web research: shopping deals, installments, reviews, and new skills for the crew).
+You also get the newest «skills scouting» list from the Researcher: for each idea decide — if it can be taught by instructions, turn it into a lesson for the right member; if it needs code or a new tool, put it in gaps.
 You get their recent work (questions + answers, reports, designs, timings, errors) and the lessons they already have.
 Return ONLY a JSON object, no other text:
 {"summary": "Egyptian Arabic, 3–6 short lines for Kareem: how each one did, what improved, what is missing",
- "lessons": {"hayam": ["..."], "watcher": ["..."], "designer": ["..."]},
+ "lessons": {"hayam": ["..."], "watcher": ["..."], "designer": ["..."], "researcher": ["..."]},
  "gaps": ["Egyptian Arabic: skills/tools the system is missing that only a code change can add (for Kareem to ask Claude)"]}
 Lessons are the FULL new list for each member (keep the good old ones, rewrite unclear ones, drop wrong ones): max 6 per member, each one short, concrete, self-contained instruction in English written TO that member ("When asked X, do Y"). Base every lesson on something you actually saw in their work; if nothing to teach, keep the old list.` }
 };
@@ -147,6 +157,53 @@ ${notDash.length ? notDash.map(x => "- " + x).join("\n") : "- none"}
     } finally { busy.designer = false; }
   }
 
+  // —— الباحث: deep web research in the background; the result arrives as a new message from Hayam in the chat (text + links + voice) ——
+  const SCOUT = `Task: SKILLS SCOUTING (not shopping). Search the web for NEW skills, tools and features released recently that could make this crew better: Claude Code skills / plugins / MCP servers, Claude and Gemini new features (models, voice, search, vision, memory), agent frameworks ideas, and QA/QC construction tools (inspection apps, AI defect detection, dashboards, Excel/Zoho automations).
+For our crew: hayam (brain, chat + voice, reads Zoho WorkDrive files and Zoho Mail), watcher (server reports), designer (QC templates), coach (trains the crew), researcher (you).
+Write in Egyptian Arabic, plain text: «🧩 سكيلز جديدة» up to 8 items, each: the name — what it does in one line — which member it helps and how — the https link — «سهل (تعليمات)» or «محتاج كود». End with «🗣️ الخلاصة» in 2 sentences. Only real things you found, with links.`;
+  async function ownerInfo() { const a = (await db.collection("config").doc("app").get()).data() || {}; return { uid: await owner(), email: String(a.ownerEmail || "").toLowerCase() }; }
+  function linksOf(text) {
+    const out = [], seen = new Set();
+    for (const m of String(text).matchAll(/https?:\/\/[^\s)>\]«»"']+/g)) {
+      const l = m[0].replace(/[.,،؛]+$/, ""); let host = ""; try { host = new URL(l).hostname.replace(/^www\./, ""); } catch { continue; }
+      if (seen.has(host)) continue; seen.add(host); out.push({ n: "🔗 " + host, l });
+      if (out.length >= 8) break;
+    }
+    return out;
+  }
+  async function deliver(title, text, engineTag) {
+    const { uid, email } = await ownerInfo(); if (!uid) return;
+    await db.collection("ask").add({ uid, email, q: title, want: "claude", status: "done", a: text, src: linksOf(text), engine: engineTag,
+      crew: "researcher", at: FV.serverTimestamp(), doneAt: FV.serverTimestamp(), ms: 0 });
+  }
+  function startResearch(task, mode) {
+    task = cap(task, 1500).trim();
+    if (mode !== "skills" && !task) return "قولي عايز أدوّر على إيه.";
+    if (busy.researcher) return "الباحث لسه بيدوّر على حاجة تانية — أول ما يخلص ابعتهاله تاني.";
+    busy.researcher = true;
+    (async () => {
+      const t0 = Date.now(), label = mode === "skills" ? "سكيلز جديدة للفريق" : task;
+      try {
+        const { brain, crew } = await state();
+        await setCrew({ researcher: { ...(crew.researcher || {}), working: true, task: label, mode: mode || "search" } });
+        const prompt = mode === "skills" ? SCOUT : `## Research task from Kareem (via Hayam)\n${task}\n\nToday: ${fmt(Date.now())} Cairo.`;
+        const text = cap(await llm(agentSystem("researcher", brain, crew), prompt, "sonnet", { web: true }), 9000);
+        const patch = { task: label, mode: mode || "search", text, at: Date.now(), ms: Date.now() - t0, ok: true, working: false };
+        if (mode === "skills") patch.skills = { text, at: Date.now() };
+        await setCrew({ researcher: patch });
+        await log("researcher", label, text, Date.now() - t0, true);
+        await deliver((mode === "skills" ? "🧩 الباحث: " : "🔎 الباحث: ") + label, text, "researcher");
+        console.log(`crew: research done in ${Date.now() - t0} ms`);
+      } catch (e) {
+        await setCrew({ researcher: { working: false, ok: false, err: cap(e.message, 140), at: Date.now(), task: label } }).catch(() => {});
+        await log("researcher", label, "error: " + e.message, Date.now() - t0, false);
+        await deliver("🔎 الباحث: " + label, "معلش، البحث ماكملش المرة دي (" + cap(e.message, 80) + "). جرّب تطلبه تاني كمان شوية.", "researcher").catch(() => {});
+      } finally { busy.researcher = false; }
+    })();
+    return mode === "skills" ? "started: the Researcher is scouting new skills; his list will arrive as a new message in the chat in ~2–5 min and goes to the Coach."
+      : "started: the Researcher is searching the web now (deep search ~2–5 min). His full result (offers, installments, links, reviews) will arrive as a new message in Kareem's chat and be read aloud. Tell Kareem that in one short line.";
+  }
+
   // —— الكوتش ——
   async function runCoach(why) {
     if (busy.coach) return "(الكوتش لسه بيراجع…)";
@@ -164,12 +221,14 @@ ${asks.map(x => `- Q: ${cap(x.q, 200)}\n  A (${x.status}, ${x.ms ? Math.round(x.
 ## Crew runs (newest first)
 ${logs.map(l => `- ${l.agent} · ${l.ok ? "ok" : "FAILED"} · ${Math.round((l.ms || 0) / 1000)} s · task: ${cap(l.task, 150)}\n  output: ${cap(l.out, 500)}`).join("\n") || "(none)"}
 ## Lessons they have now
-${JSON.stringify(crew.lessons || {})}`;
+${JSON.stringify(crew.lessons || {})}
+## Newest skills scouting from the Researcher ${crew.researcher && crew.researcher.skills ? "(" + fmt(crew.researcher.skills.at) + ")" : ""}
+${crew.researcher && crew.researcher.skills ? cap(crew.researcher.skills.text, 3500) : "(none yet)"}`;
       const raw = await llm(agentSystem("coach", brain, crew), work + `\n\n(Review asked: ${why})`, "sonnet");
       const m = /\{[\s\S]*\}/.exec(raw); if (!m) throw new Error("coach answer was not JSON");
       const j = JSON.parse(m[0]);
       const lessons = {};
-      for (const a of ["hayam", "watcher", "designer"]) lessons[a] = (Array.isArray(j.lessons?.[a]) ? j.lessons[a] : lessonsOf(crew, a)).map(s => cap(s, 300)).filter(Boolean).slice(0, 6);
+      for (const a of ["hayam", "watcher", "designer", "researcher"]) lessons[a] = (Array.isArray(j.lessons?.[a]) ? j.lessons[a] : lessonsOf(crew, a)).map(s => cap(s, 300)).filter(Boolean).slice(0, 6);
       const text = cap(j.summary, 2500), gaps = (Array.isArray(j.gaps) ? j.gaps : []).map(s => cap(s, 300)).slice(0, 6);
       const r = await ownerDoc();
       if (r) await r.set({ crew: { lessons, coach: { text, gaps, at: Date.now(), ms: Date.now() - t0, ok: true, working: false } } }, { merge: true });
@@ -204,6 +263,7 @@ ${JSON.stringify(crew.lessons || {})}`;
     if (r.agent === "watcher") runWatcher("Kareem pressed the button");
     else if (r.agent === "coach") runCoach("Kareem pressed the button");
     else if (r.agent === "designer" && r.task) runDesigner(r.task);
+    else if (r.agent === "researcher") startResearch(r.task || "", r.mode === "skills" ? "skills" : "search");
   }
 
   // —— automatic: a daily Watcher report (from 8:00 Cairo), then the Coach's review on Sundays and Wednesdays ——
@@ -216,9 +276,11 @@ ${JSON.stringify(crew.lessons || {})}`;
       if (cairoHour() < 8) return;
       if (!crew.watcher || !crew.watcher.at || cairoDay(crew.watcher.at) !== day) await runWatcher("daily report");
       const dow = new Date(Date.now() + 2 * 3600e3).getUTCDay();
+      const sk = crew.researcher && crew.researcher.skills;   // skills scouting every Saturday (before Sunday's coach review)
+      if (dow === 6 && cairoHour() >= 10 && (!sk || cairoDay(sk.at) !== day) && !busy.researcher) startResearch("", "skills");
       if ((dow === 0 || dow === 3) && (!crew.coach || !crew.coach.at || cairoDay(crew.coach.at) !== day)) await runCoach("twice-weekly review");
     } catch (e) { console.log("crew auto failed:", cap(e.message, 120)); }
   }
 
-  return { prefix, runWatcher, runDesigner, runCoach, updateBrain, onReq, auto };
+  return { prefix, runWatcher, runDesigner, runCoach, startResearch, updateBrain, onReq, auto };
 }

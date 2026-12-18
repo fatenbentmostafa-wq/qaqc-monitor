@@ -279,7 +279,7 @@ const firebaseConfig={
 };
 const $=s=>document.querySelector(s);
 const esc=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const APP_VER="v33";
+const APP_VER="v34";
 const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
 
 /* ---------- state ---------- */
@@ -400,7 +400,7 @@ $("#health").addEventListener("click",e=>{ const b=e.target.closest("[data-h]");
 addEventListener("online",renderHealth); addEventListener("offline",renderHealth); setInterval(renderHealth,30000);
 
 /* 📲 auto-update: when a new version is published, show a loading cover and reload by itself (no need to close the app) */
-const NEWS={"v33":["🧠 هيام بقت العقل والمديرة، ومعاها فريق: 👁️ المراقب، 📐 المصمم، 🎓 الكوتش","القايمة ☰ ← «العقل والفريق»: اكتب فيها انت مين وشغلك ومشاريعك، وهيام والفريق يشتغلوا بيها","📐 المصمم بيعملك checklists وفورمات وتقارير للكواليتي — من الزرار أو قول لهيام","👁️ المراقب بيكتب تقرير كل يوم الصبح بالمشاكل وإزاي نظبطها","🎓 الكوتش بيراجع الفريق مرتين في الأسبوع ويعلّم كل واحد اللي ناقصه"],"v32":["📞 مكالمة لايف مع هيام: دوس 📞 في الشات واتكلم عادي، وهي ترد بصوتها وتسمعك تاني لوحدها","هيام بترد على الكلام العادي على طول، ولو السؤال محتاج ملفات بتقولك «ثانية يا بشمهندس، هشوف وأرجعلك»","المساعدة بقى اسمها هيام 👩 وبترد بصوت بنت","الأسئلة الجاهزة اتشالت من الشات","Claude بيرد أسرع، والصوت بيبدأ على طول من غير خروشة في الآخر","Claude بيرد أسرع، والصوت بيبدأ على طول من غير خروشة في الآخر","لو المايك مش شغال، البرنامج بيوريك تنزّل النسخة اللي فيها إذن المايك","كارت Claude فيه اسم الحساب والاستهلاك بيتحدث لوحده من حساب Claude","زرار الإرسال يمين والمايك شمال","Claude بيرد عليك بالصوت تلقائي 🔊","«🔄 حدّث دلوقتي» بقى بياخد ثواني","شريط فوق بيوضح مين متصل: النت، السيرفر، Zoho، Claude، Gemini","البرنامج بيتحدث لوحده من غير ما تقفله"]};
+const NEWS={"v34":["🔎 عضو جديد في الفريق: الباحث — قول لهيام «عايز أشتري…» أو «دوّريلي على…» وهو يدوّر على أرخص سعر وعروض وتقسيط وريفيوهات","النتيجة بتوصلك رسالة في الشات باللينكات، وهيام بتقرالك الخلاصة بصوتها","🧩 الباحث بيدوّر كل سبت على سكيلز جديدة ويديها للكوتش يعلّمها للفريق"],"v33":["🧠 هيام بقت العقل والمديرة، ومعاها فريق: 👁️ المراقب، 📐 المصمم، 🎓 الكوتش","القايمة ☰ ← «العقل والفريق»: اكتب فيها انت مين وشغلك ومشاريعك، وهيام والفريق يشتغلوا بيها","📐 المصمم بيعملك checklists وفورمات وتقارير للكواليتي — من الزرار أو قول لهيام","👁️ المراقب بيكتب تقرير كل يوم الصبح بالمشاكل وإزاي نظبطها","🎓 الكوتش بيراجع الفريق مرتين في الأسبوع ويعلّم كل واحد اللي ناقصه","🔎 الباحث: قول لهيام «عايز أشتري…» وهو يدوّر على أرخص سعر وتقسيط وريفيوهات، والنتيجة توصلك في الشات باللينكات وبالصوت","🧩 الباحث بيدوّر كل سبت على سكيلز جديدة ويديها للكوتش يعلّمها للفريق"],"v32":["📞 مكالمة لايف مع هيام: دوس 📞 في الشات واتكلم عادي، وهي ترد بصوتها وتسمعك تاني لوحدها","هيام بترد على الكلام العادي على طول، ولو السؤال محتاج ملفات بتقولك «ثانية يا بشمهندس، هشوف وأرجعلك»","المساعدة بقى اسمها هيام 👩 وبترد بصوت بنت","الأسئلة الجاهزة اتشالت من الشات","Claude بيرد أسرع، والصوت بيبدأ على طول من غير خروشة في الآخر","Claude بيرد أسرع، والصوت بيبدأ على طول من غير خروشة في الآخر","لو المايك مش شغال، البرنامج بيوريك تنزّل النسخة اللي فيها إذن المايك","كارت Claude فيه اسم الحساب والاستهلاك بيتحدث لوحده من حساب Claude","زرار الإرسال يمين والمايك شمال","Claude بيرد عليك بالصوت تلقائي 🔊","«🔄 حدّث دلوقتي» بقى بياخد ثواني","شريط فوق بيوضح مين متصل: النت، السيرفر، Zoho، Claude، Gemini","البرنامج بيتحدث لوحده من غير ما تقفله"]};
 let updBusy=false;
 async function checkUpdate(){
   if(updBusy||window.QM_DEMO||!navigator.onLine) return;
@@ -470,7 +470,7 @@ const isOwner=()=>me&&cfg&&(cfg.owner===me.uid||(cfg.ownerEmail||"").toLowerCase
 function openMenu(){
   const em=(me&&me.email)||"";
   let h=`<h3>القايمة</h3><p class="sub" dir="ltr" style="text-align:right">${esc(em)}</p>`;
-  if(isOwner()) h+=`<button class="crewTop" id="crewOpen"><span style="font-size:24px">🧠</span><span><b>العقل والفريق</b><small>هيام المديرة · 👁️ المراقب · 📐 المصمم · 🎓 الكوتش</small></span></button>`;
+  if(isOwner()) h+=`<button class="crewTop" id="crewOpen"><span style="font-size:24px">🧠</span><span><b>العقل والفريق</b><small>هيام المديرة · 👁️ المراقب · 📐 المصمم · 🔎 الباحث · 🎓 الكوتش</small></span></button>`;
   if(isOwner()){
     const list=(cfg.emails||[]);
     h+=`<h3 style="margin-top:8px">الناس اللي بتستخدم البرنامج</h3><p class="sub">بيشوفوا السجل بس — مش بيقدروا يعدّلوا حاجة</p>`;
@@ -516,7 +516,7 @@ $("#menuBtn").addEventListener("click",openMenu);
 
 /* ---------- 🧠 the brain (Hayam) + her crew: المراقب / المصمم / الكوتش ---------- */
 const BRAIN_KEYS=[["hayam","👩 هيام مين؟ (شخصيتها وطريقة كلامها)","مثلاً: هيام 30 سنة من إمبابة، دمها خفيف وبتتكلم مصري…"],["kareem","🧔 أنا مين؟","اسمك، وظيفتك، بتحب الرد يكون إزاي…"],["work","🦺 شغلي في الكواليتي","مثلاً: QA/QC في مشروع Cali Coast، بتابع الاستلامات والـ CRM والداشبورد…"],["projects","🏗️ المشاريع الحالية","المشاريع والزونات والمقاولين اللي شغال معاهم"],["rules","📏 قواعد تمشي عليها","مثلاً: الأرقام دايماً من أحدث داشبورد، الرد قصير…"]];
-const CREW=[["watcher","👁️","المراقب","بيراقب السيرفر والفولدر، ويطلّع المشاكل وإزاي نظبطها — بيقرا بس ومبيغيّرش حاجة"],["designer","📐","المصمم","بيصمم لشغلك: checklists، فورمات NCR وتقارير، داشبوردات وإجراءات"],["coach","🎓","الكوتش","بيراقب أداء هيام والمراقب والمصمم، ويعلّم كل واحد اللي ناقصه"]];
+const CREW=[["watcher","👁️","المراقب","بيراقب السيرفر والفولدر، ويطلّع المشاكل وإزاي نظبطها — بيقرا بس ومبيغيّرش حاجة"],["designer","📐","المصمم","بيصمم لشغلك: checklists، فورمات NCR وتقارير، داشبوردات وإجراءات"],["researcher","🔎","الباحث","متخصص في البحث على النت: أرخص الأسعار والعروض والتقسيط والريفيوهات، وبيدوّر على سكيلز جديدة للفريق"],["coach","🎓","الكوتش","بيراقب أداء هيام والمراقب والمصمم والباحث، ويعلّم كل واحد اللي ناقصه"]];
 const crewWait={};
 const cago=t=>{ if(!t) return ""; const m=Math.round((Date.now()-t)/60000); return m<1?"دلوقتي":m<60?`من ${m} دقيقة`:m<1440?`من ${Math.round(m/60)} ساعة`:`من ${Math.round(m/1440)} يوم`; };
 function crewHTML(){
@@ -527,15 +527,16 @@ function crewHTML(){
     let body="";
     if(k==="watcher"){ body=(x.text?`<div class="ct">${esc(x.text)}</div>`:`<p class="cs">بيكتب تقرير لوحده كل يوم الصبح، أو دوس تحت.</p>`)+`<button class="btn" data-crew="watcher"${wait?" disabled":""}>📋 تقرير جديد دلوقتي</button>`; }
     if(k==="designer"){ body=`<textarea class="inp" id="desTask" placeholder="عايز تصميم إيه؟ مثلاً: Checklist لاستلام أعمال اللياسة، أو فورمة NCR"></textarea><button class="btn pri" data-crew="designer"${wait?" disabled":""}>📐 صمّم</button>`+(x.text?`<details${x.at>(crewWait.designer||0)&&crewWait.designer?" open":""}><summary>آخر تصميم: ${esc(String(x.task||"").slice(0,60))}</summary><div class="ct">${esc(x.text)}</div><button class="btn" data-copy="designer">📋 انسخ التصميم</button></details>`:"")+`<p class="cs">أو قول لهيام في الشات/المكالمة: «خلي المصمم يعملي…»</p>`; }
+    if(k==="researcher"){ body=`<textarea class="inp" id="resTask" placeholder="بدوّر على إيه؟ مثلاً: عايز أشتري Galaxy Watch8 Classic — أرخص سعر وتقسيط"></textarea><button class="btn pri" data-crew="researcher"${wait?" disabled":""}>🔎 ابحث</button><button class="btn" data-crew="researcher" data-mode="skills"${wait?" disabled":""}>🧩 دوّر على سكيلز جديدة للفريق</button>`+(x.text?`<details><summary>آخر بحث: ${esc(String(x.task||"").slice(0,60))}</summary><div class="ct">${linkify(esc(x.text))}</div></details>`:"")+`<p class="cs">النتيجة بتوصلك رسالة في شات هيام (لينكات + صوت) بعد ٢–٥ دقايق. أو قول لهيام: «دوّريلي على…». وبيدوّر على سكيلز جديدة لوحده كل سبت.</p>`; }
     if(k==="coach"){
-      const names={hayam:"👩 هيام",watcher:"👁️ المراقب",designer:"📐 المصمم"};
+      const names={hayam:"👩 هيام",watcher:"👁️ المراقب",designer:"📐 المصمم",researcher:"🔎 الباحث"};
       const ls=Object.keys(names).map(a=>(L[a]||[]).length?`<b style="font-size:12.5px">${names[a]}</b><ul class="ls">${L[a].map(t=>`<li dir="auto">${esc(t)}</li>`).join("")}</ul>`:"").join("");
       body=(x.text?`<div class="ct">${esc(x.text)}${(x.gaps||[]).length?"\n\n🧩 ناقص في السيستم:\n- "+x.gaps.map(esc).join("\n- "):""}</div>`:`<p class="cs">بيراجع الفريق لوحده يوم الحد والأربع، أو دوس تحت.</p>`)+(ls?`<details><summary>الدروس اللي علّمها لكل واحد</summary>${ls}</details>`:"")+`<button class="btn" data-crew="coach"${wait?" disabled":""}>🎓 راجع الفريق دلوقتي</button>`;
     }
     return `<div class="crew"><div class="ch"><div class="ci">${ic}</div><div><div class="cn">${nm}</div><div class="cr">${role}</div></div></div><div class="cs">${st}</div>${body}</div>`;
   }).join("");
 }
-function renderCrew(){ const b=$("#crewBox"); if(!b) return; const t=$("#desTask"), v=t?t.value:"", f=document.activeElement===t; b.innerHTML=crewHTML(); const n=$("#desTask"); if(n){ n.value=v; if(f) n.focus(); } }
+function renderCrew(){ const b=$("#crewBox"); if(!b) return; const keep=["desTask","resTask"].map(id=>{ const t=$("#"+id); return [id,t?t.value:"",document.activeElement===t]; }); b.innerHTML=crewHTML(); keep.forEach(([id,v,f])=>{ const n=$("#"+id); if(n){ n.value=v; if(f) n.focus(); } }); }
 function openCrew(){
   const br=myTok.brain||{};
   let h=`<h3>🧠 العقل — هيام</h3><p class="sub">هيام هي المديرة: بتكلمها، وهي بتوزّع الشغل على الفريق. ده اللي هي والفريق يعرفوه عنك وعن نفسها — اكتب براحتك، أو قولها في الشات «احفظي إن…» وهي تحدّثه.</p>`;
@@ -567,8 +568,9 @@ $("#menu").addEventListener("click",async e=>{
     if(ct.dataset.copy){ const t=((myTok.crew||{})[ct.dataset.copy]||{}).text||""; try{ await navigator.clipboard.writeText(t); toast("اتنسخ ✓"); }catch(_){ toast("مقدرتش أنسخ"); } return; }
     const ag=ct.dataset.crew, req={agent:ag,at:fb.firestore.FieldValue.serverTimestamp()};
     if(ag==="designer"){ const t=($("#desTask").value||"").trim(); if(!t) return toast("اكتب عايز تصميم لإيه"); req.task=t.slice(0,1500); }
+    if(ag==="researcher"){ if(ct.dataset.mode==="skills") req.mode="skills"; else { const t=($("#resTask").value||"").trim(); if(!t) return toast("اكتب بتدوّر على إيه"); req.task=t.slice(0,1500); } }
     await db.collection("tokens").doc(me.uid).set({crewReq:req,refreshAt:fb.firestore.FieldValue.serverTimestamp()},{merge:true});
-    crewWait[ag]=Date.now(); renderCrew(); toast(ag==="designer"?"المصمم بدأ يشتغل… (أقل من دقيقة)":ag==="coach"?"الكوتش بيراجع الفريق… (حوالي دقيقة)":"المراقب بيكتب التقرير…"); return;
+    crewWait[ag]=Date.now(); renderCrew(); toast(ag==="researcher"?"الباحث بيدوّر على النت… النتيجة هتوصلك في شات هيام":ag==="designer"?"المصمم بدأ يشتغل… (أقل من دقيقة)":ag==="coach"?"الكوتش بيراجع الفريق… (حوالي دقيقة)":"المراقب بيكتب التقرير…"); return;
   }
   if(e.target.id==="waSave"){
     const phone=$("#waPhone").value.replace(/[^\d+]/g,""), key=$("#waKey").value.trim();
@@ -750,6 +752,8 @@ function voiceCheck(){
 }
 function voiceBtn(){ const b=$("#chatVoice"); if(b){ b.textContent=voiceOn?"🔊":"🔇"; b.title=voiceOn?"الرد بالصوت شغال":"الرد بالصوت مقفول"; } }
 const SUGG=["آخر مبنى اتبعت للـ CRM إيه؟","إيه اللي اترفع على الفولدر النهارده؟","كام مبنى خلص مرحلة العزل؟","احفظ إن تارجت زون 3A-1 هو 25/12","إيه الحاجات اللي انت فاكرها؟"];
+// links in an answer (the Researcher's offers) become tappable, shown as the site name
+function linkify(h){ return h.replace(/https?:\/\/[^\s<>"'«»]+/g,u=>{ const c=u.replace(/[.,،؛)]+$/,""), rest=u.slice(c.length); let host=c; try{ host=new URL(c.replace(/&amp;/g,"&")).hostname.replace(/^www\./,""); }catch(_){} return `<a href="${c}" target="_blank" rel="noopener" style="color:var(--acc2)">🔗 ${host}</a>${rest}`; }); }
 function renderChat(){
   const b=$("#chatBody");
   if(!asks.length){ b.innerHTML=`<div class="sugg"><p class="sub" style="color:var(--mute);margin:0 4px 4px;font-size:13px;text-align:center">أنا هيام 👋 اسألني عن أي حاجة في الفولدر أو الإيميلات</p></div>`; return; }
@@ -757,9 +761,9 @@ function renderChat(){
     let h=`<div class="msg q">${esc(x.q)}</div>`;
     if(x.status==="done"||x.status==="error"){
       const src=(x.src||[]).length?`<div class="src">📎 ${(x.src||[]).map(f=>f.l?`<a href="${esc(f.l)}" target="_blank" rel="noopener">${esc(f.n)}</a>`:`<span>${esc(f.n)}</span>`).join(" · ")}</div>`:"";
-      const eg=/^claude-sub/.test(x.engine||"")?`<div style="margin-top:6px;font-size:11px;color:var(--mute)">✳ Claude (اشتراكك)${x.engine==="claude-sub+gemini"?" · استعان بـ ✦ Gemini":""}</div>`:x.engine==="claude"?'<div style="margin-top:6px;font-size:11px;color:var(--mute)">✳ Claude</div>':x.engine==="claude+gemini"?'<div style="margin-top:6px;font-size:11px;color:var(--mute)">✳ Claude · استعان بـ ✦ Gemini</div>':x.engine==="gemini"?'<div style="margin-top:6px;font-size:11px;color:var(--mute)">✦ Gemini</div>':"";
+      const eg=/^claude-sub/.test(x.engine||"")?`<div style="margin-top:6px;font-size:11px;color:var(--mute)">✳ Claude (اشتراكك)${x.engine==="claude-sub+gemini"?" · استعان بـ ✦ Gemini":""}</div>`:x.engine==="claude"?'<div style="margin-top:6px;font-size:11px;color:var(--mute)">✳ Claude</div>':x.engine==="claude+gemini"?'<div style="margin-top:6px;font-size:11px;color:var(--mute)">✳ Claude · استعان بـ ✦ Gemini</div>':x.engine==="gemini"?'<div style="margin-top:6px;font-size:11px;color:var(--mute)">✦ Gemini</div>':x.engine==="researcher"?'<div style="margin-top:6px;font-size:11px;color:var(--mute)">🔎 الباحث · بحث على النت</div>':"";
       const sp=x.status==="done"&&x.id?`<button class="say" data-say="${esc(x.id)}">${sayNow===x.id?"⏹️ وقّف":sayBusy[x.id]||(x.tts==="working"&&!hasSay(x))?"⏳ بيجهّز الصوت…":"🔊 اسمع الرد"}</button>`:"";
-      h+=`<div class="msg a${x.status==="error"?" err":""}">${sp}${esc(x.a||"").replace(/\*\*(.+?)\*\*/g,"<b>$1</b>").replace(/^#{1,4} /gm,"")}${src}${eg}</div>`;
+      h+=`<div class="msg a${x.status==="error"?" err":""}">${sp}${linkify(esc(x.a||"").replace(/\*\*(.+?)\*\*/g,"<b>$1</b>").replace(/^#{1,4} /gm,""))}${src}${eg}</div>`;
     } else if(x.interim) h+=`<div class="msg a">${esc(x.interim)}<div style="margin-top:6px"><span class="typing"><i></i><i></i><i></i></span> <span style="color:var(--mute);font-size:12px">بدوّر في الملفات…</span></div></div>`;
     else h+=`<div class="msg a"><span class="typing"><i></i><i></i><i></i></span> <span style="color:var(--mute);font-size:12.5px">${x.status==="working"?"بفكّر…":(status.liveUntil>Date.now()?"وصل سؤالك…":"المساعد بيصحى، ممكن ياخد كام دقيقة…")}</span></div>`;
     return h;
