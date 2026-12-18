@@ -65,7 +65,7 @@ const cairoDay = (t = Date.now()) => new Date(t + 2 * 3600e3).toISOString().slic
 const cairoHour = (t = Date.now()) => new Date(t + 2 * 3600e3).getUTCHours() + new Date(t + 2 * 3600e3).getUTCMinutes() / 60;
 const fmt = t => new Date(t + 2 * 3600e3).toISOString().slice(0, 16).replace("T", " ");
 
-export function makeCrew({ db, admin, llm, owner, kbData }) {
+export function makeCrew({ db, admin, llm, watch, owner, kbData }) {
   const FV = admin.firestore.FieldValue;
   const logCol = db.collection("crewlog");
   let busy = {};
@@ -202,20 +202,36 @@ Write in Egyptian Arabic, plain text: «🧩 سكيلز جديدة» up to 8 ite
   function startResearch(task, mode, slot) {
     task = cap(task, 1500).trim();
     if (mode !== "skills" && !task) return "قولي عايز أدوّر على إيه.";
+    const urls = mode === "video" ? [...new Set((task.match(/https?:\/\/[^\s<>"'«»]+/g) || []).map(u => u.replace(/[.,،؛)]+$/, "")))].slice(0, 3) : [];
+    if (mode === "video" && !urls.length) mode = "search";
     if (busy.researcher) return "الباحث لسه بيدوّر على حاجة تانية — أول ما يخلص ابعتهاله تاني.";
     busy.researcher = true;
     (async () => {
-      const t0 = Date.now(), label = mode === "skills" ? "سكيلز جديدة للفريق" : task;
+      const t0 = Date.now(), label = mode === "skills" ? "سكيلز جديدة للفريق" : mode === "video" ? "🎬 سكيلز من فيديو" + (urls.length > 1 ? "هات (" + urls.length + ")" : "") : task;
       try {
         const { brain, crew } = await state();
         await setCrew({ researcher: { ...(crew.researcher || {}), working: true, task: label, mode: mode || "search" } });
-        const prompt = mode === "skills" ? SCOUT : `## Research task from Kareem (via Hayam)\n${task}\n\nToday: ${fmt(Date.now())} Cairo.`;
+        let prompt = mode === "skills" ? SCOUT : `## Research task from Kareem (via Hayam)\n${task}\n\nToday: ${fmt(Date.now())} Cairo.`;
+        if (mode === "video") {
+          const notes = await Promise.all(urls.map(async u => { try { return `### ${u}\n${cap(await watch(u, task), 5000)}`; } catch (e) { return `### ${u}\n(couldn't watch it: ${cap(e.message, 80)})`; } }));
+          prompt = `## Kareem sent video(s) he watched — learn from them FAST so the crew improves
+Kareem's words: ${task}
+
+## What is in the video(s) (watched for you)
+${notes.join("\n\n")}
+
+${SCOUT.replace("Task: SKILLS SCOUTING (not shopping). Search the web for NEW skills", "Task: take the IDEA and the SKILL from the video(s) above and the way they search/build it. Search the web for that skill: the newest version, official docs/repos, how to apply it, and close alternatives. Also NEW skills")}
+Start with «🎬 فكرة الفيديو» (2–4 lines per video: what it shows and the skill in it), then «🧩 سكيلز جديدة», then «🗣️ الخلاصة».`;
+        }
         const text = cap(await llm(agentSystem("researcher", brain, crew), prompt, "sonnet", { web: true }), 9000);
         const patch = { task: label, mode: mode || "search", text, at: Date.now(), ms: Date.now() - t0, ok: true, working: false };
-        if (mode === "skills") patch.skills = { text, at: Date.now(), slot: slot || "" };
+        if (mode === "skills" || mode === "video") patch.skills = { text, at: Date.now(), slot: slot || (mode === "video" ? "video" + Date.now() : ""), from: mode === "video" ? urls : undefined };
+        if (patch.skills && !patch.skills.from) delete patch.skills.from;
         await setCrew({ researcher: patch });
         await log("researcher", label, text, Date.now() - t0, true);
-        await deliver((mode === "skills" ? "🧩 الباحث: " : "🔎 الباحث: ") + label, text, "researcher", mode === "skills" ? "researcher" : "");
+        await deliver((mode === "skills" ? "🧩 الباحث: " : mode === "video" ? "" : "🔎 الباحث: ") + label, text, "researcher", mode === "skills" || mode === "video" ? "researcher" : "");
+        // from Kareem's videos → straight to the Coach (fast), who proposes them → Hayam asks Kareem before anything is taught
+        if (mode === "video") setTimeout(() => runCoach("Kareem sent video(s): turn the Researcher's findings into skill proposals now").catch(() => {}), 2000);
         console.log(`crew: research done in ${Date.now() - t0} ms`);
       } catch (e) {
         await setCrew({ researcher: { working: false, ok: false, err: cap(e.message, 140), at: Date.now(), task: label } }).catch(() => {});
@@ -223,6 +239,7 @@ Write in Egyptian Arabic, plain text: «🧩 سكيلز جديدة» up to 8 ite
         await deliver("🔎 الباحث: " + label, "معلش، البحث ماكملش المرة دي (" + cap(e.message, 80) + "). جرّب تطلبه تاني كمان شوية.", "researcher").catch(() => {});
       } finally { busy.researcher = false; }
     })();
+    if (mode === "video") return `started: the Researcher is watching ${urls.length} video(s) now, then searches the skill on the web (~3–6 min). His findings go to the Researcher's chat and straight to the Coach, who sends Kareem the skills to approve (nothing is taught without Kareem's yes). Tell Kareem that in one short line.`;
     return mode === "skills" ? "started: the Researcher is scouting new skills; his list will arrive as a new message in the chat in ~2–5 min and goes to the Coach."
       : "started: the Researcher is searching the web now (deep search ~2–5 min). His full result (offers, installments, links, reviews) will arrive as a new message in Kareem's chat and be read aloud. Tell Kareem that in one short line.";
   }
@@ -314,7 +331,11 @@ ${crew.researcher && crew.researcher.skills ? cap(crew.researcher.skills.text, 3
       const text = cap(j.summary, 2500), gaps = (Array.isArray(j.gaps) ? j.gaps : []).map(s => cap(s, 300)).slice(0, 6);
       const props = (Array.isArray(j.skills) ? j.skills : []).filter(x => x && AGENTS[x.for] && x.lesson && x.for !== "coach").slice(0, 4)
         .map(x => ({ for: x.for, skill: cap(x.skill, 80), lesson: cap(x.lesson, 300), why: cap(x.why, 200) }));
-      if (props.length && !(crew.skillsAsk && crew.skillsAsk.status === "waiting")) await askSkills(props);
+      if (props.length) {
+        const old = crew.skillsAsk && crew.skillsAsk.status === "waiting" ? crew.skillsAsk.items : [];
+        const merged = [...old, ...props.filter(p => !old.some(o => o.skill === p.skill))].slice(0, 8);
+        if (merged.length > old.length) await askSkills(merged);
+      }
       const r = await ownerDoc();
       if (r) await r.set({ crew: { lessons, coach: { text, gaps, at: Date.now(), ms: Date.now() - t0, ok: true, working: false } } }, { merge: true });
       // lessons are a full replacement list → set them exactly (merge would keep removed array items? arrays are replaced, fine)
@@ -337,13 +358,17 @@ Kareem is talking to you («${AGENTS[a].name}») directly, not through Hayam. An
 - If he gives you an instruction about how you should work, confirm it in one line — the Memory files it and Hayam approves it, so it stays with you next time.
 - Plain text for a phone screen, no tables, no markdown headings. Never invent facts or numbers.` +
     (a === "watcher" ? `\n- You get the live system facts below. If he wants a full fresh report, add the line [[REPORT]] at the very end.` : "") +
-    (a === "researcher" ? `\n- You can't browse inside this chat. If he asks you to search/buy/compare something, reply with one short line that you're starting, and add at the very end the line [[SEARCH: <the full task in his words, with every detail>]]. If he asks for new skills for the crew, add [[SKILLS]]. You also scout new skills by yourself every day at 07:00 and 19:00.` : "") +
+    (a === "researcher" ? `\n- You can't browse inside this chat. If he asks you to search/buy/compare something, reply with one short line that you're starting, and add at the very end the line [[SEARCH: <the full task in his words, with every detail>]]. If he asks for new skills for the crew, add [[SKILLS]]. You also scout new skills by yourself every day at 07:00 and 19:00. When he sends video links, you watch them and turn them into skills for the Coach (that starts by itself).` : "") +
     (a === "coach" ? `\n- If he asks you to review/train the team now, add the line [[REVIEW]] at the very end. You review the crew by yourself every day at 07:00 and 19:00, right after the Researcher's skills scouting.` : "") +
     (a === "designer" ? `\n- If he asks for a design (checklist, form, ITP, template, dashboard), make it right here in full.` : "");
   async function chat(a, q, prev, opts = {}) {
     if (!AGENTS[a] || a === "hayam") throw new Error("unknown agent");
     q = cap(q, 2000).trim();
     if (a === "memory") return { a: await runMemory(q, "chat"), engine: "crew-memory" };
+    if (a === "researcher" && /https?:\/\//.test(q) && !/(سعر|اشتري|أشتري|عرض|تقسيط|price|buy)/i.test(q)) {
+      const r = startResearch(q, "video");
+      return { a: /^started/.test(r) ? "🎬 استلمت يا بشمهندس — هتفرّج على الفيديو، وآخد الفكرة والسكيل وطريقة البحث عنها، وأدوّر عليها على النت. النتيجة هتنزل هنا خلال ٣–٦ دقايق، وهسلّمها للكوتش على طول، وهو هيبعتلك عن طريق هيام توافق قبل ما يعلّمها للفريق." : r, engine: "crew-researcher" };
+    }
     const { brain, crew } = await state();
     let ctx = "";
     if (a === "watcher") ctx = "## Live system facts\n" + await watcherFacts().catch(() => "(couldn't read)") + (crew.watcher && crew.watcher.text ? `\n\n## Your last report (${fmt(crew.watcher.at)})\n${cap(crew.watcher.text, 2500)}` : "");
@@ -369,7 +394,7 @@ Kareem is talking to you («${AGENTS[a].name}») directly, not through Hayam. An
     memory: "الذاكرة — when he ONLY wants something remembered/forgotten (احفظ / افتكر / انسى) and asks nothing else",
     watcher: "المراقب — the system/server/scanner status, problems, what's broken, health of the app",
     designer: "المصمم — designing QC checklists, NCR/ITP forms, templates, dashboards",
-    researcher: "الباحث — web search: buying, prices, offers, installments, reviews, new skills/tools",
+    researcher: "الباحث — web search: buying, prices, offers, installments, reviews, new skills/tools, and video links Kareem sends to learn skills from",
     coach: "الكوتش — how the crew performs, training them, lessons, what skills are missing" };
   async function route(q, prev) {
     try {

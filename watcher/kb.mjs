@@ -564,7 +564,7 @@ ${d.q}`;
       input_schema: { type: "object", properties: { task: { type: "string" } }, required: ["task"] } },
     { name: "watcher_report", description: "Get the report of «المراقب» (your Watcher crew member, read-only): what happened in the system and the folder, problems on the server (scanner, index, e-mails vs dashboard, failed or slow answers) and how to fix/improve them. fresh=false returns his latest report at once; fresh=true makes a new one (~15 s).",
       input_schema: { type: "object", properties: { fresh: { type: "boolean" } } } },
-    { name: "ask_researcher", description: "Give a task to «الباحث» (your Researcher crew member), an expert in deep web research: shopping (best prices, offers, installments in Egypt, trusted sellers, reviews — e.g. «عايز أشتري ساعة Galaxy Watch8 Classic»), any question that needs the internet, or mode=skills to scout new skills/tools for the crew (the Coach then teaches them). It runs in the background (~2–5 min) and the full result (offers, links, reviews, advice) arrives by itself as a new message in Kareem's chat and is read aloud. So just tell Kareem in one short line that the Researcher is on it.",
+    { name: "ask_researcher", description: "Give a task to «الباحث» (your Researcher crew member), an expert in deep web research: shopping (best prices, offers, installments in Egypt, trusted sellers, reviews — e.g. «عايز أشتري ساعة Galaxy Watch8 Classic»), any question that needs the internet, or mode=skills to scout new skills/tools for the crew, or mode=video when Kareem sends links of videos he watched: the Researcher watches them, takes the idea and the skill and how to search for it, researches it and hands it to the Coach (who asks Kareem before teaching). Put the links and Kareem's words in task. It runs in the background (~2–5 min) and the full result (offers, links, reviews, advice) arrives by itself as a new message in Kareem's chat and is read aloud. So just tell Kareem in one short line that the Researcher is on it.",
       input_schema: { type: "object", properties: { task: { type: "string", description: "Exactly what to research, with every detail Kareem gave (model, color, size, budget, city, cash or installments)" }, mode: { type: "string", enum: ["search", "skills"] } } } },
     { name: "skills_decision", description: "Record Kareem's EXPLICIT answer to the Coach's pending request to teach new skills (see «WAITING FOR KAREEM» at the top). Call it ONLY right after Kareem himself clearly said yes / no in this conversation — never on your own judgment, never on a vague answer (then ask him again). The Memory records his decision.", input_schema: { type: "object", properties: { id: { type: "string", description: "the pending request id" }, approve: { description: "\"all\", or the numbers he approved, e.g. [1,3]; [] when he said no to all" }, kareem_words: { type: "string", description: "Kareem's exact words" } }, required: ["approve", "kareem_words"] } },
     { name: "coach_review", description: "Ask «الكوتش» (your Coach crew member) to review how you, the Watcher and the Designer have been doing, teach each one new lessons (they are applied automatically) and list missing skills. Takes ~30–60 s. Use when Kareem asks to review/train/improve the team.",
@@ -626,7 +626,7 @@ You think carefully about what the user really asks, use your tools to get facts
         if (!input.fresh) { const c = ((await db.collection("tokens").doc(await ownerId()).get()).data() || {}).crew || {}; if (c.watcher && c.watcher.text) return `(report from ${new Date(c.watcher.at + 2 * 3600e3).toISOString().slice(0, 16).replace("T", " ")} Cairo)\n` + c.watcher.text; }
         return await crew.runWatcher("Hayam asked (Kareem's question)");
       }
-      if (name === "ask_researcher") return crew.startResearch(String(input.task || ""), input.mode === "skills" ? "skills" : "search");
+      if (name === "ask_researcher") return crew.startResearch(String(input.task || ""), input.mode === "skills" ? "skills" : input.mode === "video" || /https?:\/\/\S*(youtu|tiktok|instagram|facebook|fb\.watch|vimeo|x\.com|twitter)/i.test(String(input.task || "")) ? "video" : "search");
       if (name === "skills_decision") return await crew.decideSkills(String(input.id || ""), input.approve === "all" ? "all" : (Array.isArray(input.approve) ? input.approve : []), String(input.kareem_words || ""), "hayam (Kareem said)");
       if (name === "coach_review") return await crew.runCoach("Hayam asked (Kareem's request)");
       return "unknown tool";
@@ -837,6 +837,27 @@ You think carefully about what the user really asks, use your tools to get facts
     }
     throw lastErr || new Error("no gemini model");
   }
+  // 🎬 watch a video Kareem sent (v40): Gemini understands YouTube links natively (it watches the video); other links → Gemini with Google search reads the page
+  async function watchVideo(url, ask) {
+    const gk = process.env.GEMINI_API_KEY; if (!gk) throw new Error("no Gemini key");
+    const prompt = `Kareem (QA/QC engineer, Cali Coast) watched this video and wants his AI crew to learn from it. ${ask ? "His note: " + ask : ""}
+Report in English, concise: 1) title + creator; 2) the main idea in 3–5 lines; 3) every skill / technique / tool / workflow shown, and HOW it is done step by step (prompts, settings, apps, links named on screen or in the description); 4) the exact search keywords someone should use to find more about it and the latest versions. Only what is really in the video.`;
+    const yt = /(?:youtube\.com|youtu\.be)\//i.test(url);
+    if (!yt) return await geminiSearch(gk, "You read web pages and videos for a research team.", prompt + "\n\nLink: " + url);
+    let lastErr;
+    for (const model of (await geminiList(gk)).filter(m => !/lite/.test(m)).slice(0, 4).concat("gemini-2.5-flash")) {
+      try {
+        const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, { method: "POST",
+          headers: { "x-goog-api-key": gk, "content-type": "application/json" },
+          body: JSON.stringify({ contents: [{ role: "user", parts: [{ file_data: { file_uri: url } }, { text: prompt }] }], generationConfig: { maxOutputTokens: 3000, temperature: 0.2 } }) });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error("Gemini " + r.status + ": " + (j.error?.message || "").slice(0, 100));
+        const t = (j.candidates?.[0]?.content?.parts || []).map(p => p.text || "").join("").trim(); if (!t) throw new Error("empty");
+        return t;
+      } catch (e) { lastErr = e; console.log("watch video failed:", model, e.message.slice(0, 100)); }
+    }
+    return await geminiSearch(gk, "You read web pages and videos for a research team.", prompt + "\n\nLink: " + url).catch(() => { throw lastErr || new Error("couldn't watch"); });
+  }
   async function crewLLM(system, prompt, model, opts = {}) {
     const key = await claudeKey();
     if (/^sk-ant-oat/.test(key)) { try { return await cliOnce(key, system, prompt, model, !!opts.web); } catch (e) { console.log("crew: claude failed → gemini:", e.message.slice(0, 120)); } }
@@ -845,7 +866,7 @@ You think carefully about what the user really asks, use your tools to get facts
     if (opts.web) return await geminiSearch(gk, system, prompt);
     return await askGemini(gk, system, [{ role: "user", content: prompt }]);
   }
-  const crew = makeCrew({ db, admin, llm: crewLLM, owner: ownerId, kbData: async q => retrieve(await loadCache(), q, 12000).context });
+  const crew = makeCrew({ db, admin, llm: crewLLM, watch: watchVideo, owner: ownerId, kbData: async q => retrieve(await loadCache(), q, 12000).context });
 
   async function answerPending(items) {
     const q = await db.collection("ask").where("status", "==", "new").limit(10).get();
