@@ -232,10 +232,11 @@ export function makeKB({ db, admin, zget, API, pathOf }) {
   async function transcribe(b64, mime) {
     const key = process.env.GEMINI_API_KEY;
     if (!key) throw new Error("no-voice-key");
-    const model = await pickGemini(key);
+    const list = await geminiList(key);   // v45: a full flash model hears short Egyptian phrases much better than flash-lite («صباح الخير» came out «غالب»)
+    const model = list.find(m => /flash/.test(m) && !/lite/.test(m)) || list[0];
     const body = { contents: [{ role: "user", parts: [
       { inlineData: { mimeType: mime || "audio/webm", data: b64 } },
-      { text: "اكتب الكلام اللي في التسجيل ده بالظبط زي ما اتقال (غالبًا عامية مصرية ومصطلحات هندسية/QA-QC بالإنجليزي). اكتب النص بس من غير أي تعليق." } ] }],
+      { text: "ده تسجيل لكلام المهندس كريم في مكالمة مع مساعدته (تحية، سؤال، أو طلب — غالبًا عامية مصرية، وممكن فيه مصطلحات QA-QC بالإنجليزي). اكتب الكلام بالظبط زي ما اتقال، كلمة كلمة، من غير ما تفسّر أو ترد. لو جملة قصيرة زي تحية اكتبها زي ما هي. لو مش مسموع خالص اكتب [مش واضح] بس. اكتب النص بس." } ] }],
       generationConfig: { maxOutputTokens: 400, temperature: 0 } };
     for (let i = 0; i < 3; i++) {
       const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, { method: "POST",
@@ -323,8 +324,22 @@ export function makeKB({ db, admin, zget, API, pathOf }) {
     if (!ttsModels.length) ttsModels = ["gemini-2.5-flash-preview-tts"];
     console.log("tts models:", ttsModels.join(", "));
   }
+  // 📞 in a call the first sentence is voiced the moment Claude writes it (say0), the rest follows as say1… when the answer is done
+  async function speakEarly(ref, text) {
+    const key = process.env.GEMINI_API_KEY; if (!key) return;
+    const t0 = Date.now();
+    try {
+      await ref.update({ sayEarly: text });
+      if (!ttsModels) await speakModels(key);
+      const mp3 = await toMp3(await ttsOne(key, text.replace(/[*#_`>]/g, ""), VOICES.hayam));
+      if (!mp3) throw new Error("ffmpeg");
+      await ref.update({ say0: mp3.toString("base64"), sayMime: "audio/mpeg", sayCount: 1 });
+      console.log(`tts early part in ${Date.now() - t0} ms`);
+    } catch (e) { console.log("tts early failed:", e.message); await ref.update({ sayEarly: admin.firestore.FieldValue.delete() }).catch(() => {}); }
+  }
   async function speak(doc) {
-    const d = doc.data(); const key = process.env.GEMINI_API_KEY;
+    let d = doc.data(); const key = process.env.GEMINI_API_KEY;
+    if (d.sayEarly && !d.say0) for (let i = 0; i < 40 && d.sayEarly && !d.say0; i++) { await new Promise(r => setTimeout(r, 250)); d = (await doc.ref.get()).data() || {}; }
     const fail = why => doc.ref.update({ tts: "fail", ttsErr: String(why).slice(0, 120) }).catch(() => {});
     if (!key) return fail("no Gemini key");
     const text = String(d.crew === "researcher" ? ((/🗣️\s*الخلاصة[»:：\s]*([\s\S]*?)(?=«?(?:🛒|⭐|💡|🧩)|$)/.exec(d.a || "") || [])[1] || String(d.a || "").slice(0, 400)) + "\nالتفاصيل واللينكات مكتوبة في الشات." : d.a || "").replace(/^ℹ️[^\n]*\n+/, "").replace(/https?:\/\/\S+/g, "").replace(/[*_#>`|~]/g, "").replace(/\n{2,}/g, "\n").trim().slice(0, 1400);
@@ -343,17 +358,24 @@ export function makeKB({ db, admin, zget, API, pathOf }) {
         return ch.map(x => ({ t: x, v: VOICES[r.from] || VOICES.hayam }));
       });
     }
+    let off = 0;
+    if (d.sayEarly && d.say0 && !(d.to === "team")) {   // the first sentence was already voiced early → only the rest
+      off = 1; const a0 = text.trim(), e0 = String(d.sayEarly).trim();
+      const rest = a0.startsWith(e0) ? a0.slice(e0.length).trim() : a0;
+      parts = rest ? sayChunks(rest).map(t => ({ t, v: VOICES.hayam })) : [];
+      if (!parts.length) { await doc.ref.update({ tts: "done", sayCount: 1, sayOk: 1 }).catch(() => {}); return; }
+    }
     const t0 = Date.now();
-    await doc.ref.update({ tts: "working", sayCount: parts.length }).catch(() => {});
+    await doc.ref.update({ tts: "working", sayCount: off + parts.length }).catch(() => {});
     const res = await Promise.all(parts.map(async (p, i) => {
       try {
         const mp3 = await toMp3(await ttsOne(key, p.t, p.v));
         if (!mp3 || mp3.length > 700000) throw new Error(mp3 ? "too long" : "ffmpeg");
-        await doc.ref.update({ ["say" + i]: mp3.toString("base64"), sayMime: "audio/mpeg" });
+        await doc.ref.update({ ["say" + (i + off)]: mp3.toString("base64"), sayMime: "audio/mpeg" });
         return true;
       } catch (e) { console.log(`tts part ${i} failed:`, e.message); return false; }
     }));
-    if (!res[0]) return fail("first part failed");
+    if (!res[0] && !off) return fail("first part failed");
     await doc.ref.update({ tts: "done", sayOk: res.filter(Boolean).length }).catch(() => {});
     console.log(`tts ok: ${parts.length} parts in ${Date.now() - t0} ms`);
   }
@@ -425,7 +447,7 @@ Rules:
     if (d.audio) {
       try {
         const text = await transcribe(d.audio, d.mime);
-        if (!text) throw new Error("empty transcript");
+        if (!text || /^\[?مش واضح\]?$/.test(text.trim())) throw new Error("empty transcript");
         d.q = text;
         await doc.ref.update({ q: "🎤 " + text, audio: admin.firestore.FieldValue.delete() });
       } catch (e) {
@@ -442,7 +464,7 @@ Rules:
     if (to === "team") {   // 👥 group chat: the crew member(s) the message concerns answer, each in their own bubble (owner only)
       try {
         if (!isOwner) throw new Error("not-owner");
-        const prev = (await db.collection("ask").where("uid", "==", d.uid).get()).docs.map(x => x.data())
+        const prev = (await db.collection("ask").where("uid", "==", d.uid).select("q", "a", "status", "want", "to", "at", "crew", "replies", "probe").get()).docs.map(x => x.data())
           .filter(x => x.status === "done" && x.to === "team" && x.at && d.at && x.at.toMillis() < d.at.toMillis())
           .sort((a, b) => a.at.toMillis() - b.at.toMillis()).slice(-4);
         const who = await crew.route(d.q, prev);
@@ -475,7 +497,7 @@ Rules:
     if (to !== "hayam") {   // 💬 direct chat with one crew member (owner only)
       try {
         if (!isOwner) throw new Error("not-owner");
-        const prev = (await db.collection("ask").where("uid", "==", d.uid).get()).docs.map(x => x.data())
+        const prev = (await db.collection("ask").where("uid", "==", d.uid).select("q", "a", "status", "want", "to", "at", "crew", "replies", "probe").get()).docs.map(x => x.data())
           .filter(x => x.status === "done" && x.to === to && !x.crew && x.at && d.at && x.at.toMillis() < d.at.toMillis())
           .sort((a, b) => a.at.toMillis() - b.at.toMillis()).slice(-4);
         const r = await crew.chat(to, d.q, prev, { call: !!d.call });
@@ -491,7 +513,7 @@ Rules:
     if ((d.want || "claude") === "claude") fileIt();
     if ((d.want || "claude") === "claude") {
       try {
-        const prev = (await db.collection("ask").where("uid", "==", d.uid).get()).docs.map(x => x.data())
+        const prev = (await db.collection("ask").where("uid", "==", d.uid).select("q", "a", "status", "want", "to", "at", "crew", "replies", "probe").get()).docs.map(x => x.data())
           .filter(x => x.status === "done" && (x.want || "claude") === "claude" && (!x.to || x.to === "hayam") && x.at && d.at && x.at.toMillis() < d.at.toMillis())
           .sort((a, b) => a.at.toMillis() - b.at.toMillis()).slice(-4);
         d._ref = doc.ref;
@@ -510,7 +532,7 @@ Rules:
     }
     try {
       const kb = await loadCache();
-      const prev = (await db.collection("ask").where("uid", "==", d.uid).get()).docs
+      const prev = (await db.collection("ask").where("uid", "==", d.uid).select("q", "a", "status", "want", "to", "at", "crew", "replies", "probe").get()).docs
         .map(x => x.data()).filter(x => x.status === "done" && (x.want || "gemini") === (d.want || "gemini") && x.at && d.at && x.at.toMillis() < d.at.toMillis())
         .sort((a, b) => a.at.toMillis() - b.at.toMillis()).slice(-3);
       const { context, files } = retrieve(kb, d.q + " " + prev.map(p => p.q).join(" "));
@@ -705,7 +727,7 @@ You think carefully about what the user really asks, use your tools to get facts
       `\nIf the message is chit-chat or general (greetings, who are you, jokes, general knowledge) answer at once in 1–3 short lines WITHOUT any tool. Use tools only when the answer needs the department's files, e-mails, folder activity or memory changes.` +
       `\nEach user message starts with the current date/time, your saved memory and a quick first look at matching file excerpts. Answer the «User's new message» part; earlier messages in this session are the conversation so far.`;
     const allowed = TOOLS.map(t => "mcp__qa__" + t.name).join(",");
-    const args = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--model", process.env.QA_SUB_MODEL || "haiku", "--max-turns", "8",
+    const args = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--model", process.env.QA_SUB_MODEL || "haiku", "--max-turns", "8", "--include-partial-messages",
       "--append-system-prompt", system, "--mcp-config", join(dir, "mcp.json"), "--strict-mcp-config",
       "--allowedTools", allowed, "--disallowedTools", "Bash,Edit,Write,MultiEdit,Read,Glob,Grep,WebFetch,WebSearch,Task,NotebookEdit,TodoWrite"];
     const p = spawn("claude", args, { cwd: dir, env: { ...process.env, CLAUDE_CODE_OAUTH_TOKEN: token, ANTHROPIC_API_KEY: "" } });
@@ -715,6 +737,12 @@ You think carefully about what the user really asks, use your tools to get facts
       while ((i = w.buf.indexOf("\n")) >= 0) {
         const l = w.buf.slice(0, i); w.buf = w.buf.slice(i + 1);
         let o; try { o = JSON.parse(l); } catch { continue; }
+        if (o.type === "stream_event") {   // text as it is written → in a call the first sentence is spoken before the answer is finished
+          const ev = o.event || {};
+          if (ev.type === "message_start") w.part = "";
+          else if (ev.type === "content_block_delta" && ev.delta && ev.delta.type === "text_delta") { w.part = (w.part || "") + ev.delta.text; if (w.onText) w.onText(w.part); }
+          continue;
+        }
         w.lines.push(o);
         // Claude reached for a tool → it's a files question: tell the user right away («ثانية يا بشمهندس…»)
         if (o.type === "assistant" && w.onTool && (o.message?.content || []).some(c => c.type === "tool_use")) { const f = w.onTool; w.onTool = null; f(); }
@@ -747,7 +775,15 @@ You think carefully about what the user really asks, use your tools to get facts
       `[Your memory (id: text): ${mem.length ? mem.map(m => `${m.id}: ${m.text}`).join(" | ") : "(empty)"}]\n` + await crew.prefix() + `\n` +
       (convo ? `Earlier in this conversation:\n${convo}\n\n` : "") + (d.call ? "[LIVE VOICE CALL: your answer will be spoken. Reply like a phone call: 1–3 short natural sentences, no lists, no bold, no «المصدر:» line.]\n" : "") + `User's new message:\n${d.q}\n\n(Quick first look — best matching file excerpts:)\n${first.context || "(none)"}`;
     const t0 = Date.now();
+    let early = null;
+    w.onText = d.call && d._ref && d.to !== "team" ? t => {
+      if (early) return;
+      const s0 = t.trimStart(); let m = /^([\s\S]{20,240}?[.!؟?…\n])\s/.exec(s0);
+      if (!m && s0.length > 150) { const c = s0.slice(0, 150), k = Math.max(c.lastIndexOf("،"), c.lastIndexOf(","), c.lastIndexOf(" ")); if (k > 40) m = [0, c.slice(0, k)]; }
+      if (m) { early = m[1].trim(); speakEarly(d._ref, early); }
+    } : null;
     w.onTool = () => {
+      if (d.call && early) return;   // she already started talking
       if (d._ref) d._ref.update({ interim: INTERIM_TXT, ...(interimMp3 ? { interimSay: interimMp3 } : {}) }).catch(() => {});
     };
     let res;
@@ -758,8 +794,8 @@ You think carefully about what the user really asks, use your tools to get facts
         const ok2 = ok, no2 = no; w.wait = { ok: v => { clearTimeout(kill); ok2(v); }, no: e => { clearTimeout(kill); no2(e); } };
         w.p.stdin.write(JSON.stringify({ type: "user", message: { role: "user", content: prompt } }) + "\n");
       });
-    } catch (e) { toolCtx = null; warmKill(); throw e; }
-    toolCtx = null; w.onTool = null;
+    } catch (e) { toolCtx = null; w.onText = null; warmKill(); throw e; }
+    toolCtx = null; w.onTool = null; w.onText = null;
     const j = res.j;
     await saveUsage(res.lines.concat([j]), true);
     if (!j || j.is_error || j.subtype !== "success") {
