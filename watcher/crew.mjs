@@ -412,11 +412,12 @@ Kareem is talking to you («${AGENTS[a].name}») directly, not through Hayam. An
     designer: "المصمم — designing QC checklists, NCR/ITP forms, templates, dashboards",
     researcher: "الباحث — web search: buying, prices, offers, installments, reviews, new skills/tools, and video links Kareem sends to learn skills from",
     coach: "الكوتش — how the crew performs, training them, lessons, what skills are missing" };
-  const NAMES = { hayam: /هيام/, memory: /(يا |ال)ذاكر[ةه]/, watcher: /(يا |ال)مراقب/, designer: /(يا |ال)مصمم/, researcher: /(يا |ال)باحث/, coach: /(يا |ال)?كوتش/ };
+  const NAMES = { hayam: /هيام|يا هانم/, memory: /(يا |ال)ذاكر[ةه]/, watcher: /(يا |ال)مراقب/, designer: /(يا |ال)مصمم/, researcher: /(يا |ال)باحث/, coach: /(يا |ال)?كوتش/ };
   async function route(q, prev) {
     const named = Object.keys(NAMES).filter(k => NAMES[k].test(q));
     if (/(دوّر|دور لي|دورلي|ابحث|إبحث|بحث على النت|شوفلي على النت|search)/i.test(q) && !/(ملف|الفولدر|فولدر|الداشبورد|داشبورد|إيميل|ايميل|مبنى|مباني|\bB\s?\d)/i.test(q) && !named.includes("researcher")) named.push("researcher");   // a web search, not the department's files   // called by name → no need to ask the router
     if (named.length && !/(كلكم|يا جماعة|الكل)/.test(q)) return named.slice(0, 3);
+    if (String(q).replace(/^🎤\s*/, "").trim().length < 30) return ["hayam"];   // a greeting / short line → the manager answers at once, no router round
     try {
       const raw = await llm(`You route a message in a GROUP CHAT between Eng. Kareem and his AI crew. Pick who must answer.
 Crew:\n${Object.entries(WHO).map(([k, v]) => `- ${k}: ${v}`).join("\n")}
