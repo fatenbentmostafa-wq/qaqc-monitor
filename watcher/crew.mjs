@@ -52,10 +52,16 @@ Return ONLY a JSON object, no other text:
 {"summary": "Egyptian Arabic, 3–6 short lines for Kareem: how each one did, what improved, what is missing",
  "lessons": {"hayam": ["..."], "watcher": ["..."], "designer": ["..."], "researcher": ["..."], "memory": ["..."]},
  "gaps": ["Egyptian Arabic: skills/tools the system is missing that only a code change can add (for Kareem to ask Claude)"],
- "skills": [{"for": "designer", "skill": "short name", "lesson": "the instruction in English written TO that member", "why": "Egyptian Arabic, one line: what it adds"}]}
+ "skills": [{"for": "designer (or \"all\" when every member — you and Hayam too — should learn it)", "skill": "short name", "lesson": "the instruction in English written TO that member", "why": "Egyptian Arabic, one line: what it adds"}]}
 "skills": max 4, only new ones not already taught or already pending/rejected (you see those lists); [] when nothing worth it.
 Lessons are the FULL new list for each member (keep the good old ones, rewrite unclear ones, drop wrong ones): max 6 per member, each one short, concrete, self-contained instruction in English written TO that member ("When asked X, do Y"). Base every lesson on something you actually saw in their work; if nothing to teach, keep the old list.` }
 };
+// v51 (Kareem: «الكوتش بيتكلم بلهجة غريبة، خليجية») — a hard rule for EVERY member, not left to the lessons pipeline
+export const EGY = `## Language — Kareem's rule, applies to everything you write to him
+Write ONLY in Egyptian colloquial Arabic (العامية المصرية), the way people talk in Cairo — never Modern Standard Arabic, never Gulf/Levantine.
+Use: إيه، ليه، إزاي، فين، إمتى، دلوقتي، كده، عايز، مش، بتاع، أوي، خلاص، تمام، ماشي، يا بشمهندس، هعمل، بيعمل، حاجة، شوية، النهارده، بكره.
+Never use: وش، ايش، شلون، زين، ابغى، أبي، يبيلك، حياك، عساك، تراه، وايد، هلا والله، ليش، شو، هيك، هلأ، سوف، لماذا، ماذا، الآن، هذا الأمر، يجب، نعم، لقد.
+Keep technical terms (QC, NCR, ITP, CRM, Handover, building codes) in English as they are. JSON keys and lessons written to crew members stay in English; only the words meant for Kareem follow this rule.`;
 const KEYS = ["hayam", "kareem", "work", "projects", "rules"];
 export const BRAIN_FIELDS = {
   hayam: "هيام مين (شخصيتها، طريقتها)", kareem: "كريم مين", work: "شغلي (الكواليتي كنترول)", projects: "المشاريع الحالية", rules: "قواعد عايزها تمشي عليها"
@@ -91,10 +97,11 @@ export function makeCrew({ db, admin, llm, warmUp, watch, owner, kbData }) {
   function agentSystem(a, brain, crew) {
     const ls = lessonsOf(crew, a);
     const mm = memFor(a);
-    return AGENTS[a].role + `\n\n## What the brain knows (Kareem's profile database)\n${brainText(brain)}` +
+    const taught = [...((crew.skillsTaught || {})[a] || []), ...((crew.skillsTaught || {}).all || [])];
+    return AGENTS[a].role + "\n\n" + EGY + `\n\n## What the brain knows (Kareem's profile database)\n${brainText(brain)}` +
       (mm.length && a !== "memory" ? `\n\n## From the Memory (approved by Hayam for you)\n${mm.slice(-40).map(m => "- " + cap(m.text, 300)).join("\n")}` : "") +
       (ls.length ? `\n\n## Lessons from the Coach (follow them)\n${ls.map(l => "- " + l).join("\n")}` : "") +
-      (((crew.skillsTaught || {})[a] || []).length ? `\n\n## New skills you were taught (approved by Kareem — use them)\n${crew.skillsTaught[a].map(x => "- " + x.lesson).join("\n")}` : "");
+      (taught.length ? `\n\n## New skills you were taught (approved by Kareem — use them)\n${taught.map(x => "- " + x.lesson).join("\n")}` : "");
   }
 
   // —— what Hayam (the brain) sees at the top of every message ——
@@ -105,7 +112,8 @@ export function makeCrew({ db, admin, llm, warmUp, watch, owner, kbData }) {
       const w = crew.watcher && crew.watcher.text ? `Latest Watcher report (${fmt(crew.watcher.at)}): ${cap(crew.watcher.text.replace(/\n+/g, " / "), 900)}` : "Latest Watcher report: (none yet)";
       const sa = crew.skillsAsk && crew.skillsAsk.status === "waiting" ? crew.skillsAsk : null;
       const pend = sa ? `[⏳ WAITING FOR KAREEM: the Coach wants to teach new skills (id ${sa.id}): ${sa.items.map((x, i) => `${i + 1}) ${x.skill} → ${x.for}: ${x.why}`).join(" | ")}. Rule (Kareem): you NEVER approve this yourself — ask Kareem and wait for his EXPLICIT answer. Only when he clearly says yes/no (all, or by number) call skills_decision with his exact words. Mention it to him if he hasn't answered yet.]\n` : "";
-      return pend + `[Brain — Kareem's profile database:\n${brainText(brain)}]\n` +
+      const tg = [...((crew.skillsTaught || {}).hayam || []), ...((crew.skillsTaught || {}).all || [])];
+      return pend + `[Brain — Kareem's profile database:\n${brainText(brain)}]\n` + (tg.length ? `[Skills Kareem approved for you — use them: ${tg.map(x => x.lesson).join(" | ")}]\n` : "") +
         (ls.length ? `[Coach's lessons for you: ${ls.join(" | ")}]\n` : "") + `[${w}]\n`;
     } catch { return ""; }
   }
@@ -333,7 +341,7 @@ ${crew.researcher && crew.researcher.skills ? cap(crew.researcher.skills.text, 3
       const lessons = {};
       for (const a of ["hayam", "watcher", "designer", "researcher", "memory"]) lessons[a] = (Array.isArray(j.lessons?.[a]) ? j.lessons[a] : lessonsOf(crew, a)).map(s => cap(s, 300)).filter(Boolean).slice(0, 6);
       const text = cap(j.summary, 2500), gaps = (Array.isArray(j.gaps) ? j.gaps : []).map(s => cap(s, 300)).slice(0, 6);
-      const props = (Array.isArray(j.skills) ? j.skills : []).filter(x => x && AGENTS[x.for] && x.lesson && x.for !== "coach").slice(0, 4)
+      const props = (Array.isArray(j.skills) ? j.skills : []).filter(x => x && (AGENTS[x.for] || x.for === "all") && x.lesson).slice(0, 4)
         .map(x => ({ for: x.for, skill: cap(x.skill, 80), lesson: cap(x.lesson, 300), why: cap(x.why, 200) }));
       if (props.length) {
         const old = crew.skillsAsk && crew.skillsAsk.status === "waiting" ? crew.skillsAsk.items : [];
@@ -443,7 +451,7 @@ Return ONLY JSON: {"to": ["designer"]}`, (prev && prev.length ? `Earlier in the 
     const yes = approve === "all" ? all : (Array.isArray(approve) ? approve.map(Number).filter(n => all.includes(n)) : []);
     const taught = { ...(crew.skillsTaught || {}) }, rej = [...(crew.skillsRejected || [])];
     sa.items.forEach((x, i) => {
-      if (yes.includes(i + 1)) taught[x.for] = [...(taught[x.for] || []), { skill: x.skill, lesson: x.lesson, at: Date.now() }].slice(-10);
+      if (yes.includes(i + 1)) { const k = x.for === "all" || x.for === "team" ? "all" : x.for; taught[k] = [...(taught[k] || []).filter(y => y.skill !== x.skill), { skill: x.skill, lesson: x.lesson, at: Date.now() }].slice(-10); }
       else rej.push(x.skill);
     });
     const r = await ownerDoc(); if (!r) return "owner not known";
@@ -475,6 +483,13 @@ Return ONLY JSON: {"to": ["designer"]}`, (prev && prev.length ? `Earlier in the 
     const ok = yesAll ? names : no ? [] : names.filter(n => pick.includes(n.i));
     return ok.length ? `تمام يا بشمهندس، اتسجّلت موافقتك ✅ — الكوتش هيعلّم: ${ok.map(n => n.x.skill + " لـ " + (AGENTS[n.x.for] ? AGENTS[n.x.for].name : n.x.for)).join("، ")}. والذاكرة حفظت قرارك.`
       : "تمام يا بشمهندس، مفيش حاجة هتتعلّم ❌ — والذاكرة حفظت قرارك.";
+  }
+  async function seedEgy() {
+    const { crew } = await state(); const all = (crew.skillsTaught || {}).all || [];
+    if (all.some(x => x.skill === "العامية المصرية")) return;
+    const r = await ownerDoc(); if (!r) return;
+    await r.set({ crew: { skillsTaught: { ...(crew.skillsTaught || {}), all: [...all, { skill: "العامية المصرية", lesson: "Talk to Kareem only in pure Egyptian colloquial Arabic (Cairo), never MSA or Gulf words — follow the Language rule exactly.", at: Date.now() }] } } }, { merge: true });
+    console.log("crew: Egyptian dialect skill taught to everyone");
   }
   // the rule itself lives in the Memory (once): Kareem's words, for Hayam, the Coach and the Memory
   async function seedSkillRule() {
@@ -518,7 +533,7 @@ Return ONLY JSON: {"to": ["designer"]}`, (prev && prev.length ? `Earlier in the 
     if (Date.now() - autoAt < 3 * 60000) return; autoAt = Date.now();
     try {
       if (!(await owner())) return;
-      if (!mirrored) { mirrored = true; await seedSkillRule().catch(() => {}); await mirrorMems(); }
+      if (!mirrored) { mirrored = true; await seedSkillRule().catch(() => {}); await seedEgy().catch(() => {}); await mirrorMems(); }
       const { crew } = await state(); const day = cairoDay(), h = cairoHour();
       const slot = h >= 19 ? day + "pm" : h >= 7 ? day + "am" : null;
       // the Researcher scouts new skills twice a day, 07:00 and 19:00 Cairo (Kareem, v36; was every Saturday)

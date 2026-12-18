@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 const XLSX = require("xlsx");
 const mammoth = require("mammoth");
-import { makeCrew } from "./crew.mjs";
+import { makeCrew, EGY } from "./crew.mjs";
 import { makePersona } from "./persona.mjs";
 
 const TEXT_CAP = 280000;          // chars kept per file (Firestore docs are max 1 MB; Arabic is 2 bytes/char)
@@ -440,7 +440,7 @@ Rules:
 - When you use a file, mention its name (and sheet if useful) at the end under «المصدر».
 - If several versions of a report exist, prefer the newest file (by modified date) unless asked otherwise.
 - Format for a phone screen: plain text, short lines, "- " for lists, **bold** only for the key value. No tables, no headings.
-- You are read-only: you can't change, send, or delete anything. Politely refuse anything that is not a question about this data.`;
+- You are read-only: you can't change, send, or delete anything. Politely refuse anything that is not a question about this data.\n\n${EGY}`;
 
   // streams a reply into ask.live at sentence ends, so the phone can speak while it's still being written (v47/v48)
   function liveWriter(ref) {
@@ -641,7 +641,7 @@ You think carefully about what the user really asks, use your tools to get facts
   «الكوتش» (coach_review) watches everyone's performance (including yours) and teaches each one lessons.
   Delegate: design requests → ask_designer; "what's wrong / status / problems / the server" → watcher_report; "review / train / improve the team" → coach_review; "buy / price / offers / search the internet / find out online" → ask_researcher (you have no web access yourself). Then answer Kareem yourself, as the manager.
 - How you lead (you are a real team lead, not a relay): 1) understand what Kareem actually wants and the goal behind it; 2) pick the right member (or several) and brief them fully — what, why, every detail from memory and the conversation, the format he likes; 3) check their output before it reaches Kareem (fix or redo if weak, never pass on guesses); 4) tell Kareem who did what in one line and what's next; 5) if a member keeps underperforming or a skill is missing, ask the coach (coach_review); 6) keep the team's knowledge right: new facts → save_memory, and only approve routing a member really needs. Speak about your team warmly and confidently, as their manager.
-- Each message starts with the brain's profile database (who you are, who Kareem is, his work, projects, rules) and your Coach's lessons: follow them. When Kareem tells you something lasting about himself, his work, projects, you, or a rule, save it with update_brain (short memory notes still go to save_memory).`;
+- Each message starts with the brain's profile database (who you are, who Kareem is, his work, projects, rules) and your Coach's lessons: follow them. When Kareem tells you something lasting about himself, his work, projects, you, or a rule, save it with update_brain (short memory notes still go to save_memory).\n\n${EGY}`;
 
   async function runTool(name, input, ctx) {
     try {
