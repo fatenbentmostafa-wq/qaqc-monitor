@@ -1,5 +1,8 @@
 name: Crew test (one-off, Kareem asked)
-on: { workflow_dispatch: {} }
+on:
+  workflow_dispatch:
+    inputs:
+      only: { description: 'members to test (comma list), empty = all', default: '' }
 permissions: { contents: read }
 jobs:
   test:
@@ -11,7 +14,7 @@ jobs:
         with: { node-version: 22 }
       - run: npm install --no-save --no-audit --no-fund firebase-admin@12 >/dev/null
       - name: Test
-        env: { SA: "${{ secrets.FIREBASE_SERVICE_ACCOUNT }}" }
+        env: { SA: "${{ secrets.FIREBASE_SERVICE_ACCOUNT }}", ONLY: "${{ inputs.only }}" }
         run: |
           umask 077; printf '%s' "$SA" > "$RUNNER_TEMP/sa.json"; python3 watcher/fixkey.py "$RUNNER_TEMP/sa.json" >/dev/null
           GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json" node watcher/crewtest.mjs

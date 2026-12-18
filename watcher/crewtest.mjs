@@ -18,8 +18,9 @@ const LINES = [
   ["coach", "إزيك يا كوتش، إيه آخر سكيل اتعلمتوها؟"],
   ["team", "صباح الخير يا جماعة"]
 ];
+const ONLY = process.env.ONLY ? process.env.ONLY.split(",") : null;
 const t0 = Date.now(), ids = [];
-for (const [to, q] of LINES) {
+for (const [to, q] of LINES.filter(([t]) => !ONLY || ONLY.includes(t))) {
   const ref = await db.collection("ask").add({ uid, email, q, want: "claude", ...(to === "hayam" ? {} : { to }), ttsLocal: true, status: "new", at: FV.serverTimestamp(), test: "crew-dialect" });
   ids.push([to, ref]); await new Promise(r => setTimeout(r, 400));
 }
