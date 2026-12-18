@@ -137,6 +137,7 @@ A **read-only notification app**. It watches one Zoho WorkDrive folder and every
   - «Nouby» has unit codes like CC-VC-177/1 with status and HO date; «HO Schedule» has client handovers; «QC Monitoring» has the Milestone 2 CRM stages.
 - Logs: `gh api repos/fatenbentmostafa-wq/qaqc-monitor/actions/jobs/<job id>/logs` (never print secrets).
 
+- **🏠 Home (v44, Kareem: «شكل مبسط»)**: under the health chips, «📂 حركة الفولدر» and «📧 CRM و Handover» are closed cards (`#views`, `view` = home|feed|crm; tap opens, tap again / back closes → home). Below them `#teamHome` (`renderTeam()`, owner): «كلّم الفريق كله» (📞 group call / 💬 group chat), then each member (Hayam with her picture) with 💬 and 📞 (`data-tc`). Non-owners see only Hayam's chat. The header logo shows the app icon.
 - **Back button**: opening a sheet (`showSheet`), the chat or the CRM tab pushes a history step (`pushLayer`). The phone/browser «back» fires `popstate` → `hideTop()`, which closes the sheet, then the chat, then the CRM tab. UI close buttons use `closeLayer()`, which calls `history.back()`.
 
 ## How to deploy

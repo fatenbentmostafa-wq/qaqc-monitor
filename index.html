@@ -82,7 +82,23 @@ select.inp{appearance:none;background-image:linear-gradient(45deg,transparent 50
 .dhead{display:flex;gap:12px;align-items:center}
 .dhead .ic{width:48px;height:48px;border-radius:14px;display:grid;place-items:center;font-size:22px}
 a.btn{text-align:center;text-decoration:none;box-sizing:border-box}
-.views{display:flex;gap:6px;margin:4px 16px 2px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:4px}
+.views{display:flex;flex-direction:column;gap:8px;margin:6px 16px 4px}
+.views button{display:flex;align-items:center;justify-content:space-between;width:100%;text-align:right;background:var(--card)!important;border:1px solid var(--line)!important;border-radius:14px!important;padding:14px 14px!important;font-size:15px!important;color:var(--text)!important}
+.views button .chev{color:var(--mute);transition:transform .2s;font-size:14px}.views button.on .chev{transform:rotate(180deg)}
+.views button.on{border-color:var(--acc)!important}
+.views button small{display:block;font-weight:400;font-size:12px;color:var(--mute);margin-top:2px}
+.views button.hidev{display:none}
+.team{margin:10px 16px 24px}
+.team h3{font-size:15px;margin:14px 4px 8px;color:var(--mute);font-weight:700}
+.tall{background:linear-gradient(135deg,rgba(232,135,95,.18),rgba(232,135,95,.05));border:1px solid rgba(232,135,95,.45);border-radius:18px;padding:14px;display:flex;flex-direction:column;gap:10px}
+.tall .tt{display:flex;align-items:center;gap:10px}.tall .tt b{font-size:16px}.tall .tt small{display:block;color:var(--mute);font-size:12.5px;margin-top:2px}
+.tall .tb{display:flex;gap:8px}.tall .tb button{flex:1;border:0;border-radius:14px;padding:13px 8px;font:inherit;font-size:15px;font-weight:700;background:#E8875F;color:#1A0A00}
+.tall .tb button.alt{background:var(--card2);color:var(--text);border:1px solid var(--line)}
+.tm{display:flex;align-items:center;gap:12px;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:10px 12px;margin-bottom:8px}
+.tm .av{width:46px;height:46px;border-radius:50%;flex:none;display:grid;place-items:center;font-size:22px;background:rgba(245,184,65,.12) center top/cover}
+.tm .av.pic{background-color:#16233b;border:2px solid #E8875F;animation:breathe 4s ease-in-out infinite}
+.tm .nm{flex:1;min-width:0}.tm .nm b{font-size:15px}.tm .nm small{display:block;color:var(--mute);font-size:12px;line-height:1.5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tm button{flex:none;width:42px;height:42px;border-radius:12px;border:1px solid var(--line);background:var(--card2);font-size:18px}
 .views button{flex:1;border:0;background:none;padding:9px 6px;border-radius:10px;font-size:13.5px;color:var(--mute);font-weight:700;position:relative}
 .views button.on{background:var(--card2);color:var(--text)}
 .vb{display:inline-grid;place-items:center;min-width:18px;height:18px;padding:0 5px;margin-right:6px;border-radius:9px;background:var(--del);color:#fff;font-size:11px}
@@ -232,7 +248,7 @@ textarea.inp{width:100%;box-sizing:border-box;min-height:64px;resize:vertical;li
 <div id="app">
   <div class="top">
     <div class="brand">
-      <div class="logo">QC</div>
+      <div class="logo" style="background:url(icon-192.png) center/cover;font-size:0">QC</div>
       <div><h1>QA-QC Monitor</h1><small id="folderName">فولدر الجودة</small></div>
       <div class="sp"></div>
       <button class="icon-btn ai-btn ai-claude" data-ai="claude" title="اسأل Claude"><span>✳</span></button>
@@ -254,7 +270,8 @@ textarea.inp{width:100%;box-sizing:border-box;min-height:64px;resize:vertical;li
   </div>
   <div id="updCover" class="upd hide"><div class="updbox"><div class="spin"></div><b>بنحدّث البرنامج…</b><small id="updTxt">ثواني وهيفتح لوحده</small></div></div>
 
-  <div class="views" id="views"><button data-v="feed" class="on">📂 حركة الفولدر</button><button data-v="crm">📧 CRM و Handover<span class="vb hide" id="crmBadge"></span></button></div>
+  <div class="views" id="views"><button data-v="feed"><span>📂 حركة الفولدر<small id="feedSum">دوس تشوف اللي اتضاف واتعدّل</small></span><span class="chev">▾</span></button><button data-v="crm"><span>📧 CRM و Handover<span class="vb hide" id="crmBadge"></span><small>المباني اللي اتبعتت ومين ناقص في الداشبورد</small></span><span class="chev">▾</span></button></div>
+  <div class="team" id="teamHome"></div>
 
   <div id="crmView" class="hide">
     <div class="stats" id="crmStats"></div>
@@ -262,7 +279,7 @@ textarea.inp{width:100%;box-sizing:border-box;min-height:64px;resize:vertical;li
     <div class="feed" id="crmFeed"></div>
   </div>
 
-  <div id="feedView">
+  <div id="feedView" class="hide">
   <div class="stats" id="stats"></div>
 
   <div class="filters">
@@ -301,7 +318,7 @@ const firebaseConfig={
 };
 const $=s=>document.querySelector(s);
 const esc=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const APP_VER="v43";
+const APP_VER="v44";
 const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
 
 /* ---------- state ---------- */
@@ -403,7 +420,20 @@ function renderStatus(){
   t.textContent=status.ok===false?`آخر فحص فشل ${ago(status.lastRun)}`:`آخر فحص للفولدر ${ago(status.lastRun)}`;
   if(cfg.folderName) $("#folderName").textContent=cfg.folderName;
 }
-function renderAll(){ renderStats(); renderChips(); renderFeed(); renderStatus(); renderHealth(); }
+function renderAll(){ renderStats(); renderChips(); renderFeed(); renderStatus(); renderHealth(); renderTeam(); }
+// 👥 the team on the home screen (v44): group chat + group live call first, then each member with 💬 chat and 📞 call
+const ROLE={hayam:"المديرة — بترد من ملفات الفولدر والإيميلات وبتوزّع الشغل",memory:"بتحفظ كل اللي بتقوله وتوصّله للي محتاجه",watcher:"بيراقب السيرفر والفولدر ويطلّع المشاكل",designer:"بيصمم checklists وفورمات وداشبوردات",researcher:"بيدوّر على النت: عروض، أسعار، وسكيلز جديدة",coach:"بيدرّب الفريق — ومفيش سكيل جديدة غير بموافقتك"};
+function renderTeam(){
+  const b=$("#teamHome"); if(!b||view!=="home") return;
+  const own=isOwner(), ph=(myTok.persona||{}).photo||HAYAM_PIC;
+  const today=events.filter(e=>Date.now()-e.at<864e5).length; const fs=$("#feedSum"); if(fs) fs.textContent=today?`${today} حركة في آخر ٢٤ ساعة — دوس تشوفها`:"دوس تشوف اللي اتضاف واتعدّل";
+  if(!own){ b.innerHTML=`<h3>🤖 المساعد</h3><div class="tm"><div class="av pic" style="background-image:url(${ph})"></div><div class="nm"><b>${esc(talkOf("hayam")[2])}</b><small>اسألها عن أي حاجة في الفولدر</small></div><button data-tc="hayam">💬</button></div>`; return; }
+  b.innerHTML=`<h3>👥 الفريق</h3>
+  <div class="tall"><div class="tt"><span style="font-size:30px">👥</span><div><b>كلّم الفريق كله</b><small>اللي الكلام يخصه هو اللي يرد — كل واحد بصوته</small></div></div>
+  <div class="tb"><button data-tc="team" data-call="1">📞 مكالمة جماعية</button><button class="alt" data-tc="team">💬 شات جماعي</button></div></div>
+  <h3>أعضاء الفريق</h3>`+TALK.filter(t=>t[0]!=="team").map(([k,ic,nm])=>`<div class="tm"><div class="av${k==="hayam"?" pic":""}" ${k==="hayam"?`style="background-image:url(${ph})"`:""}>${k==="hayam"?"":ic}</div><div class="nm"><b>${esc(nm)}</b><small>${ROLE[k]||""}</small></div><button data-tc="${k}" title="شات">💬</button><button data-tc="${k}" data-call="1" title="مكالمة">📞</button></div>`).join("");
+}
+document.addEventListener("click",e=>{ const t=e.target.closest&&e.target.closest("#teamHome [data-tc]"); if(!t) return; openChat("claude",t.dataset.tc); if(t.dataset.call) startCall(); });
 /* 🟢 connection row: النت / السيرفر / Zoho / Claude / Gemini */
 function renderHealth(){
   const el=$("#health"); if(!el) return;
@@ -422,7 +452,7 @@ $("#health").addEventListener("click",e=>{ const b=e.target.closest("[data-h]");
 addEventListener("online",renderHealth); addEventListener("offline",renderHealth); setInterval(renderHealth,30000);
 
 /* 📲 auto-update: when a new version is published, show a loading cover and reload by itself (no need to close the app) */
-const NEWS={"v43":["👩 هيام بقى ليها صورة! بتظهر جنب اسمها في الشات (دوس عليها تكلّمها على طول) وفي المكالمة","✨ صورتها بتتفاعل في المكالمة: بتتنفس وهي ساكتة، تميل وتخضر وهي بتسمعك، تتمايل وهي بتفكر، وتتحرك وهي بتتكلم","🖼️ أيقونة البرنامج الجديدة (الـ AI chip) — هتظهر على الموبايل لما تنزّل النسخة الجديدة من البرنامج"],"v42":["👩 بروفايل هيام: صورتها واسمها وشكلها وشخصيتها وتفاصيلها — من ☰ ← العقل والفريق (أول حاجة فوق). بيتحفظ عند الذاكرة، وهيام بتشوف صورتها وبتوصف شكلها","🖼️ تقدر تغيّر أيقونة البرنامج من نفس المكان: اختار صورة، والبرنامج بيتبني بيها لوحده في حوالي ١٠ دقايق، وبعدها تنزّل النسخة الجديدة"],"v41":["📞 المكالمة اللايف بقت مع الفريق كله: افتح شات أي واحد (أو الجروب) ودوس 📞 — أو من ☰ ← العقل والفريق ← 📞 جنب أي واحد","🔁 وانت في المكالمة تقدر تغيّر بتكلّم مين من الشريط اللي فوق من غير ما تقفل","🗣️ كل واحد في الفريق بقى ليه صوت مختلف، وفي الجروب كل واحد بيرد بصوته"],"v40":["🎬 ابعت للباحث لينك فيديو اتفرجت عليه (يوتيوب أو غيره): بيتفرج عليه، وياخد الفكرة والسكيل وطريقة البحث عنها، ويدوّر عليها على النت","🎓 وبعدها على طول يسلّمها للكوتش، والكوتش يبعتلك عن طريق هيام توافق قبل ما يعلّمها للفريق"],"v39":["🎓 الكوتش مابقاش يعلّم الفريق أي سكيل جديدة من الباحث لوحده: هيام بتسألك الأول، ومفيش حاجة بتتعلّم غير بموافقتك الصريحة","✅ تقدر توافق بالزرار على الرسالة، أو تقول لهيام «موافق على ١ و٣» أو «لأ»","🗂️ ردّك بيتسجّل في الذاكرة، والقاعدة نفسها اتحفظت عندها"],"v38":["👥 شات جماعي مع الفريق كله: افتح شات هيام واختار «👥 الجروب» — اكتب أو اتكلم مرة واحدة، واللي الكلام يخصه هو اللي يرد (ولو ناديت حد باسمه هو اللي يرد)","💬 الكلام مع كل واحد لوحده زي ما هو","🗂️ اللي بتقوله في الجروب برضه بيتحفظ في الذاكرة بعد موافقة هيام"],"v37":["📊 هيام بقت تقرا الباوربوينت (.pptx): كل سلايد بنصّه وجداوله والنوتس","📖 أداة جديدة لهيام: تقرا الملف كله مرة واحدة (كل شيتات الإكسل، الوورد، الـ PDF، الباوربوينت) بدل حتت منه — عشان المعلومة توصلك صح","🎓 الكوتش عرف إن الأداة دي اتضافت، وهيعلّم هيام تستخدمها"],"v36":["💬 تقدر تكلّم أي حد في الفريق بنفسك: افتح شات هيام واختار من فوق (الذاكرة، المراقب، المصمم، الباحث، الكوتش) — أو من ☰ ← العقل والفريق ← «💬 كلّمه»","🗂️ أي حاجة بتقولها لأي واحد فيهم بتروح للذاكرة، وهيام توافق، وتفضل مرجع ليهم بعد كده","🔎 الباحث بقى يدوّر على سكيلز جديدة كل يوم مرتين: ٧ الصبح و٧ بالليل، والكوتش يعلّمها للفريق بعدها على طول"],"v35":["🗂️ عضو جديد: الذاكرة — قولها أي حاجة (أو لهيام «احفظي إن…») وهي تحفظها وتقترح مين في الفريق محتاجها","مفيش معلومة بتوصل لحد في الفريق غير لما هيام توافق","👩 هيام اتعلمت تقود الفريق: تفهم طلبك، توزّع الشغل، تراجع قبل ما يوصلك","🎓 الكوتش بقى يراجع الفريق كل يوم مرتين: ٧ الصبح و٧ بالليل"],"v34":["🔎 عضو جديد في الفريق: الباحث — قول لهيام «عايز أشتري…» أو «دوّريلي على…» وهو يدوّر على أرخص سعر وعروض وتقسيط وريفيوهات","النتيجة بتوصلك رسالة في الشات باللينكات، وهيام بتقرالك الخلاصة بصوتها","🧩 الباحث بيدوّر كل سبت على سكيلز جديدة ويديها للكوتش يعلّمها للفريق"],"v33":["🧠 هيام بقت العقل والمديرة، ومعاها فريق: 👁️ المراقب، 📐 المصمم، 🎓 الكوتش","القايمة ☰ ← «العقل والفريق»: اكتب فيها انت مين وشغلك ومشاريعك، وهيام والفريق يشتغلوا بيها","📐 المصمم بيعملك checklists وفورمات وتقارير للكواليتي — من الزرار أو قول لهيام","👁️ المراقب بيكتب تقرير كل يوم الصبح بالمشاكل وإزاي نظبطها","🎓 الكوتش بيراجع الفريق مرتين في الأسبوع ويعلّم كل واحد اللي ناقصه","🔎 الباحث: قول لهيام «عايز أشتري…» وهو يدوّر على أرخص سعر وتقسيط وريفيوهات، والنتيجة توصلك في الشات باللينكات وبالصوت","🧩 الباحث بيدوّر كل سبت على سكيلز جديدة ويديها للكوتش يعلّمها للفريق"],"v32":["📞 مكالمة لايف مع هيام: دوس 📞 في الشات واتكلم عادي، وهي ترد بصوتها وتسمعك تاني لوحدها","هيام بترد على الكلام العادي على طول، ولو السؤال محتاج ملفات بتقولك «ثانية يا بشمهندس، هشوف وأرجعلك»","المساعدة بقى اسمها هيام 👩 وبترد بصوت بنت","الأسئلة الجاهزة اتشالت من الشات","Claude بيرد أسرع، والصوت بيبدأ على طول من غير خروشة في الآخر","Claude بيرد أسرع، والصوت بيبدأ على طول من غير خروشة في الآخر","لو المايك مش شغال، البرنامج بيوريك تنزّل النسخة اللي فيها إذن المايك","كارت Claude فيه اسم الحساب والاستهلاك بيتحدث لوحده من حساب Claude","زرار الإرسال يمين والمايك شمال","Claude بيرد عليك بالصوت تلقائي 🔊","«🔄 حدّث دلوقتي» بقى بياخد ثواني","شريط فوق بيوضح مين متصل: النت، السيرفر، Zoho، Claude، Gemini","البرنامج بيتحدث لوحده من غير ما تقفله"]};
+const NEWS={"v44":["🏠 شكل جديد أبسط: حركة الفولدر والـ CRM بقوا مقفولين — دوس على أي واحد يفتح، ودوس تاني (أو رجوع) يقفل","👥 تحت على طول: مكالمة جماعية وشات جماعي مع الفريق كله","🙋 وتحتهم كل واحد في الفريق بصورته ودوره، وجنبه 💬 شات و📞 مكالمة"],"v43":["👩 هيام بقى ليها صورة! بتظهر جنب اسمها في الشات (دوس عليها تكلّمها على طول) وفي المكالمة","✨ صورتها بتتفاعل في المكالمة: بتتنفس وهي ساكتة، تميل وتخضر وهي بتسمعك، تتمايل وهي بتفكر، وتتحرك وهي بتتكلم","🖼️ أيقونة البرنامج الجديدة (الـ AI chip) — هتظهر على الموبايل لما تنزّل النسخة الجديدة من البرنامج"],"v42":["👩 بروفايل هيام: صورتها واسمها وشكلها وشخصيتها وتفاصيلها — من ☰ ← العقل والفريق (أول حاجة فوق). بيتحفظ عند الذاكرة، وهيام بتشوف صورتها وبتوصف شكلها","🖼️ تقدر تغيّر أيقونة البرنامج من نفس المكان: اختار صورة، والبرنامج بيتبني بيها لوحده في حوالي ١٠ دقايق، وبعدها تنزّل النسخة الجديدة"],"v41":["📞 المكالمة اللايف بقت مع الفريق كله: افتح شات أي واحد (أو الجروب) ودوس 📞 — أو من ☰ ← العقل والفريق ← 📞 جنب أي واحد","🔁 وانت في المكالمة تقدر تغيّر بتكلّم مين من الشريط اللي فوق من غير ما تقفل","🗣️ كل واحد في الفريق بقى ليه صوت مختلف، وفي الجروب كل واحد بيرد بصوته"],"v40":["🎬 ابعت للباحث لينك فيديو اتفرجت عليه (يوتيوب أو غيره): بيتفرج عليه، وياخد الفكرة والسكيل وطريقة البحث عنها، ويدوّر عليها على النت","🎓 وبعدها على طول يسلّمها للكوتش، والكوتش يبعتلك عن طريق هيام توافق قبل ما يعلّمها للفريق"],"v39":["🎓 الكوتش مابقاش يعلّم الفريق أي سكيل جديدة من الباحث لوحده: هيام بتسألك الأول، ومفيش حاجة بتتعلّم غير بموافقتك الصريحة","✅ تقدر توافق بالزرار على الرسالة، أو تقول لهيام «موافق على ١ و٣» أو «لأ»","🗂️ ردّك بيتسجّل في الذاكرة، والقاعدة نفسها اتحفظت عندها"],"v38":["👥 شات جماعي مع الفريق كله: افتح شات هيام واختار «👥 الجروب» — اكتب أو اتكلم مرة واحدة، واللي الكلام يخصه هو اللي يرد (ولو ناديت حد باسمه هو اللي يرد)","💬 الكلام مع كل واحد لوحده زي ما هو","🗂️ اللي بتقوله في الجروب برضه بيتحفظ في الذاكرة بعد موافقة هيام"],"v37":["📊 هيام بقت تقرا الباوربوينت (.pptx): كل سلايد بنصّه وجداوله والنوتس","📖 أداة جديدة لهيام: تقرا الملف كله مرة واحدة (كل شيتات الإكسل، الوورد، الـ PDF، الباوربوينت) بدل حتت منه — عشان المعلومة توصلك صح","🎓 الكوتش عرف إن الأداة دي اتضافت، وهيعلّم هيام تستخدمها"],"v36":["💬 تقدر تكلّم أي حد في الفريق بنفسك: افتح شات هيام واختار من فوق (الذاكرة، المراقب، المصمم، الباحث، الكوتش) — أو من ☰ ← العقل والفريق ← «💬 كلّمه»","🗂️ أي حاجة بتقولها لأي واحد فيهم بتروح للذاكرة، وهيام توافق، وتفضل مرجع ليهم بعد كده","🔎 الباحث بقى يدوّر على سكيلز جديدة كل يوم مرتين: ٧ الصبح و٧ بالليل، والكوتش يعلّمها للفريق بعدها على طول"],"v35":["🗂️ عضو جديد: الذاكرة — قولها أي حاجة (أو لهيام «احفظي إن…») وهي تحفظها وتقترح مين في الفريق محتاجها","مفيش معلومة بتوصل لحد في الفريق غير لما هيام توافق","👩 هيام اتعلمت تقود الفريق: تفهم طلبك، توزّع الشغل، تراجع قبل ما يوصلك","🎓 الكوتش بقى يراجع الفريق كل يوم مرتين: ٧ الصبح و٧ بالليل"],"v34":["🔎 عضو جديد في الفريق: الباحث — قول لهيام «عايز أشتري…» أو «دوّريلي على…» وهو يدوّر على أرخص سعر وعروض وتقسيط وريفيوهات","النتيجة بتوصلك رسالة في الشات باللينكات، وهيام بتقرالك الخلاصة بصوتها","🧩 الباحث بيدوّر كل سبت على سكيلز جديدة ويديها للكوتش يعلّمها للفريق"],"v33":["🧠 هيام بقت العقل والمديرة، ومعاها فريق: 👁️ المراقب، 📐 المصمم، 🎓 الكوتش","القايمة ☰ ← «العقل والفريق»: اكتب فيها انت مين وشغلك ومشاريعك، وهيام والفريق يشتغلوا بيها","📐 المصمم بيعملك checklists وفورمات وتقارير للكواليتي — من الزرار أو قول لهيام","👁️ المراقب بيكتب تقرير كل يوم الصبح بالمشاكل وإزاي نظبطها","🎓 الكوتش بيراجع الفريق مرتين في الأسبوع ويعلّم كل واحد اللي ناقصه","🔎 الباحث: قول لهيام «عايز أشتري…» وهو يدوّر على أرخص سعر وتقسيط وريفيوهات، والنتيجة توصلك في الشات باللينكات وبالصوت","🧩 الباحث بيدوّر كل سبت على سكيلز جديدة ويديها للكوتش يعلّمها للفريق"],"v32":["📞 مكالمة لايف مع هيام: دوس 📞 في الشات واتكلم عادي، وهي ترد بصوتها وتسمعك تاني لوحدها","هيام بترد على الكلام العادي على طول، ولو السؤال محتاج ملفات بتقولك «ثانية يا بشمهندس، هشوف وأرجعلك»","المساعدة بقى اسمها هيام 👩 وبترد بصوت بنت","الأسئلة الجاهزة اتشالت من الشات","Claude بيرد أسرع، والصوت بيبدأ على طول من غير خروشة في الآخر","Claude بيرد أسرع، والصوت بيبدأ على طول من غير خروشة في الآخر","لو المايك مش شغال، البرنامج بيوريك تنزّل النسخة اللي فيها إذن المايك","كارت Claude فيه اسم الحساب والاستهلاك بيتحدث لوحده من حساب Claude","زرار الإرسال يمين والمايك شمال","Claude بيرد عليك بالصوت تلقائي 🔊","«🔄 حدّث دلوقتي» بقى بياخد ثواني","شريط فوق بيوضح مين متصل: النت، السيرفر، Zoho، Claude، Gemini","البرنامج بيتحدث لوحده من غير ما تقفله"]};
 let updBusy=false;
 async function checkUpdate(){
   if(updBusy||window.QM_DEMO||!navigator.onLine) return;
@@ -687,14 +717,14 @@ function hideTop(){
   if(CALL.on){ endCall(true); return true; }
   if(!$("#menu").classList.contains("hide")){ $("#menu").classList.add("hide"); lockBg(); return true; }
   if(!$("#chat").classList.contains("hide")){ $("#chat").classList.add("hide"); sayStop(); chatOpenedAt=0; lockBg(); return true; }
-  if(view==="crm"){ setView("feed",true); return true; }
+  if(view!=="home"){ setView("home",true); return true; }
   return false;
 }
 function closeLayer(name){ if(history.state&&history.state.ov) history.back(); else hideTop(); }
 window.addEventListener("popstate",()=>{ hideTop(); });
 
 /* ---------- CRM units (from e-mail, checked against the newest dashboard) ---------- */
-let crm=[], crmAll=[], crmUnsub=null, crmFilt="all", crmMode="mail", view="feed";
+let crm=[], crmAll=[], crmUnsub=null, crmFilt="all", crmMode="mail", view="home";
 const crmOk=x=>x.dash==="ok";
 function renderCRM(){
   const bad=crm.filter(x=>!crmOk(x)).length;
@@ -747,11 +777,14 @@ function listenCRM(){
     crm=Object.values(by).sort((a,b)=>b.at-a.at); renderCRM();
   },()=>{});
 }
+// v44 home: the folder feed and CRM are closed cards (tap to open, tap again or «back» to close); the team sits below
 function setView(v,fromBack){
-  if(v==="crm"&&view!=="crm"&&!fromBack) pushLayer("view");
-  else if(v==="feed"&&view==="crm"&&!fromBack&&history.state&&history.state.ov==="view"){ history.back(); return; }
-  view=v; document.querySelectorAll("#views button").forEach(b=>b.classList.toggle("on",b.dataset.v===v));
-  $("#feedView").classList.toggle("hide",v!=="feed"); $("#crmView").classList.toggle("hide",v!=="crm");
+  if(v===view&&v!=="home") v="home";
+  if(v==="home"&&view!=="home"&&!fromBack&&history.state&&history.state.ov==="view"){ history.back(); return; }
+  if(v!=="home"&&view==="home"&&!fromBack) pushLayer("view");
+  view=v; document.querySelectorAll("#views button").forEach(b=>{ b.classList.toggle("on",b.dataset.v===v); b.classList.toggle("hidev",v!=="home"&&b.dataset.v!==v); });
+  $("#feedView").classList.toggle("hide",v!=="feed"); $("#crmView").classList.toggle("hide",v!=="crm"); $("#teamHome").classList.toggle("hide",v!=="home");
+  if(v==="home") renderTeam(); window.scrollTo(0,0);
   if(v==="crm"){ listenCRM(); renderCRM(); }
 }
 $("#views").addEventListener("click",e=>{ const b=e.target.closest("[data-v]"); if(b) setView(b.dataset.v); });
@@ -1131,7 +1164,7 @@ function usageHTML(){
     <div class="ubr" style="margin-top:6px">📡 الأرقام دي جاية من سيرفرات Claude نفسها (حدود اشتراكك) وبتتحدث لوحدها كل ١٠ دقايق.</div>`;
 }
 function listen(){
-  unsub.push(db.collection("tokens").doc(me.uid).onSnapshot(s=>{ myTok=s.data()||{}; renderCrew(); renderPersona(); applyPersona(); if(!$("#chat").classList.contains("hide")) renderChat(); const au=$("#aiUse"); if(au) au.innerHTML=usageHTML(); const m=$("#waMsg"); if(m&&myTok.waTestResult) m.textContent=myTok.waTestResult==="ok"?"✅ رسالة التجربة وصلت — كده تمام!":"⚠️ رسالة التجربة ماوصلتش — راجع الرقم والمفتاح"; },()=>{}));
+  unsub.push(db.collection("tokens").doc(me.uid).onSnapshot(s=>{ myTok=s.data()||{}; renderCrew(); renderPersona(); applyPersona(); renderTeam(); if(!$("#chat").classList.contains("hide")) renderChat(); const au=$("#aiUse"); if(au) au.innerHTML=usageHTML(); const m=$("#waMsg"); if(m&&myTok.waTestResult) m.textContent=myTok.waTestResult==="ok"?"✅ رسالة التجربة وصلت — كده تمام!":"⚠️ رسالة التجربة ماوصلتش — راجع الرقم والمفتاح"; },()=>{}));
   unsub.push(cfgRef.onSnapshot(s=>{
     cfg=s.data()||{};
     // first sign-in of the owner: create the app settings with him as admin
