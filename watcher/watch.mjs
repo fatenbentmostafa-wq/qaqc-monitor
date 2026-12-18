@@ -300,6 +300,8 @@ async function main() {
   globalThis.KB = makeKB({ db, admin, zget, API, pathOf });
   KB.warmUp(); setInterval(() => KB.warmUp(), 60000);   // keep Claude ready so answers start at once
   globalThis.CRM = makeCRM({ db, admin, zget, notify: m => pushMsgs(m) });
+  // v54: a push to the owner's phone only (the Coach's approval requests)
+  globalThis.QM_PUSH_OWNER = async m => { const app = (await db.collection("config").doc("app").get()).data() || {}; if (!app.owner) return; const t = await db.collection("tokens").doc(app.owner).get(); if (t.get("token")) await pushMsgs([m], [t]); };
   let want = true, lastScan = 0, lastReq = start, wantAsk = true; const waTested = {};
   let answering = false;
   const answerNow = async () => {

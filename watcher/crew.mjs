@@ -194,7 +194,8 @@ ${notDash.length ? notDash.map(x => "- " + x).join("\n") : "- none"}
   // —— الباحث: deep web research in the background; the result arrives as a new message from Hayam in the chat (text + links + voice) ——
   const SCOUT = `Task: SKILLS SCOUTING (not shopping). Search the web for NEW skills, tools and features released recently that could make this crew better: Claude Code skills / plugins / MCP servers, Claude and Gemini new features (models, voice, search, vision, memory), agent frameworks ideas, and QA/QC construction tools (inspection apps, AI defect detection, dashboards, Excel/Zoho automations).
 For our crew: hayam (brain, chat + voice, reads Zoho WorkDrive files and Zoho Mail), watcher (server reports), designer (QC templates), coach (trains the crew), researcher (you).
-Write in Egyptian Arabic, plain text: «🧩 سكيلز جديدة» up to 8 items, each: the name — what it does in one line — which member it helps and how — the https link — «سهل (تعليمات)» or «محتاج كود». End with «🗣️ الخلاصة» in 2 sentences. Only real things you found, with links.`;
+Write in Egyptian Arabic, plain text: «🧩 سكيلز جديدة» up to 8 items, each: the name — what it does in one line — which member it helps and how — the https link — «سهل (تعليمات)» or «محتاج كود». End with «🗣️ الخلاصة» in 2 sentences. Only real things you found, with links.
+Never say these skills are taught or will be taught: say they go to the Coach as PROPOSALS, and nothing is taught until Kareem approves it.`;
   async function ownerInfo() { const a = (await db.collection("config").doc("app").get()).data() || {}; return { uid: await owner(), email: String(a.ownerEmail || "").toLowerCase() }; }
   function linksOf(text) {
     const out = [], seen = new Set();
@@ -393,7 +394,7 @@ Kareem is talking to you («${AGENTS[a].name}») directly, not through Hayam. An
     if (a === "coach") ctx = `## The lessons you gave the crew\n${JSON.stringify(crew.lessons || {})}` + (crew.coach && crew.coach.text ? `\n\n## Your last review (${fmt(crew.coach.at)})\n${cap(crew.coach.text, 2000)}\nGaps: ${(crew.coach.gaps || []).join(" | ")}` : "");
     const convo = (prev || []).map(p => `Kareem: ${cap(p.q, 400)}\nYou: ${cap(p.a, 700)}`).join("\n\n");
     const user = `Now: ${fmt(Date.now())} Cairo\n\n${ctx}\n\n` + (convo ? `## Earlier in this chat\n${convo}\n\n` : "") +
-      (opts.group ? "[GROUP CHAT: Kareem wrote this to the whole crew (Hayam and the others are in the chat too); you were picked to answer the part that concerns you. Answer only your part, briefly.]\n" : "") +
+      (opts.group ? "[GROUP CHAT: Kareem wrote this to the whole crew (Hayam and the others are in the chat too); you were picked to answer the part that concerns you. Answer only your part, briefly. If he greeted everyone, greet him back yourself in ONE short line in your own character — don't speak for the others.]\n" : "") +
       (opts.call ? "[LIVE VOICE CALL: your answer will be spoken. 1–3 short natural sentences, no lists.]\n" : "") + `## Kareem says\n${q}`;
     const t0 = Date.now();
     let out = String(await llm(stableSystem(a) + CHAT_NOTE(a), `## Your current context (brain, memory, lessons, taught skills)\n${agentContext(a, brain, crew)}\n\n` + user, a === "designer" && !opts.call ? "sonnet" : "haiku", { warm: "chat-" + a + (a === "designer" && !opts.call ? "-s" : ""), onText: opts.onText }) || "").trim();
@@ -414,6 +415,8 @@ Kareem is talking to you («${AGENTS[a].name}») directly, not through Hayam. An
     coach: "الكوتش — how the crew performs, training them, lessons, what skills are missing" };
   const NAMES = { hayam: /هيام|يا هانم/, memory: /(يا |ال)ذاكر[ةه]/, watcher: /(يا |ال)مراقب/, designer: /(يا |ال)مصمم/, researcher: /(يا |ال)باحث/, coach: /(يا |ال)?كوتش/ };
   async function route(q, prev) {
+    // v54: «يا جماعة / كلكم / يا فريق» → everybody answers (one short line each), not Hayam on their behalf
+    if (/(يا جماعة|يا جماعه|كلكم|يا شباب|يا فريق|يا تيم|الفريق كله|التيم كله)/.test(q)) return ["hayam", "memory", "watcher", "designer", "researcher", "coach"];
     const named = Object.keys(NAMES).filter(k => NAMES[k].test(q));
     if (/(دوّر|دور لي|دورلي|ابحث|إبحث|بحث على النت|شوفلي على النت|search)/i.test(q) && !/(ملف|الفولدر|فولدر|الداشبورد|داشبورد|إيميل|ايميل|مبنى|مباني|\bB\s?\d)/i.test(q) && !named.includes("researcher")) named.push("researcher");   // a web search, not the department's files   // called by name → no need to ask the router
     if (named.length && !/(كلكم|يا جماعة|الكل)/.test(q)) return named.slice(0, 3);
@@ -448,6 +451,7 @@ Return ONLY JSON: {"to": ["designer"]}`, (prev && prev.length ? `Earlier in the 
     await db.collection("ask").add({ uid, email, q: "🎓 الكوتش بيستأذن: سكيلز جديدة للفريق", want: "claude", status: "done", a: text, src: [], engine: "crew-skills",
       crew: "coach", skillsId: id, at: FV.serverTimestamp(), doneAt: FV.serverTimestamp(), ms: 0 });
     await log("coach", "asked Kareem (via Hayam) to approve skills", text, 0, true);
+    try { await globalThis.QM_PUSH_OWNER?.({ title: "🎓 الكوتش مستني موافقتك", body: `${items.length} سكيل جديدة للفريق — مفيش حاجة هتتعلّم غير لما توافق` }); } catch (e) { console.log("skills push failed:", e.message); }
   }
   async function decideSkills(id, approve, words, via) {
     const { crew } = await state(); const sa = crew.skillsAsk;

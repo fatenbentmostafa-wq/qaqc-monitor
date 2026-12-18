@@ -351,7 +351,7 @@ export function makeKB({ db, admin, zget, API, pathOf }) {
     if (d.to === "team" && Array.isArray(d.replies) && d.replies.length) {   // group: each member speaks their own part in their own voice
       const NMS = { hayam: "هيام", memory: "الذاكرة", watcher: "المراقب", designer: "المصمم", researcher: "الباحث", coach: "الكوتش" };
       const multi = d.replies.length > 1;
-      parts = d.replies.slice(0, 3).flatMap(r => {
+      parts = d.replies.slice(0, 6).flatMap(r => {
         let t = String(r.a || "").replace(/https?:\/\/\S+/g, "").replace(/[*#_`>]/g, "").trim();
         if (!multi) return sayChunks(t).map(x => ({ t: x, v: VOICES[r.from] || VOICES.hayam }));
         if (t.length > 320) t = t.slice(0, 320).replace(/\s+\S*$/, "") + " … والباقي مكتوب في الشات.";
@@ -487,7 +487,7 @@ Rules:
             if (a === "hayam") {
               d._ref = doc.ref;
               const hp = prev.map(p => ({ ...p, a: (p.replies || []).map(r => `${NM[r.from] || r.from}: ${r.a}`).join("\n\n") || p.a }));
-              text = (await leadAnswer({ ...d, q: (who.length > 1 ? `[Group chat with the whole crew; ${who.filter(x => x !== "hayam").map(x => NM[x]).join(", ")} answer their own parts — you answer yours only] ` : "[Group chat with the whole crew; you were picked to answer] ") + d.q }, hp, activity)).a;
+              text = (await leadAnswer({ ...d, q: (who.length > 1 ? `[Group chat with the whole crew; ${who.filter(x => x !== "hayam").map(x => NM[x]).join(", ")} answer their own parts themselves — you answer only for yourself in one or two short lines, never on their behalf, never «التيم كله هيرد»] ` : "[Group chat with the whole crew; you were picked to answer] ") + d.q }, hp, activity)).a;
             } else text = (await crew.chat(a, d.q, prev.map(p => ({ q: p.q, a: ((p.replies || []).find(r => r.from === a) || {}).a || "" })).filter(p => p.a), { call: !!d.call, group: true })).a;
           } catch (e) { text = "معلش، ماقدرتش أرد دلوقتي."; console.log(`group reply (${a}) failed:`, e.message.slice(0, 120)); }
           replies.push({ from: a, a: text });
