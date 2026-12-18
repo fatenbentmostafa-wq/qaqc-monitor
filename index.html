@@ -225,6 +225,34 @@ textarea.inp{width:100%;box-sizing:border-box;min-height:64px;resize:vertical;li
 .call-end{width:72px;height:72px;border-radius:50%;border:0;background:#ef4444;color:#fff;font-size:30px;cursor:pointer}
 .call-b2{height:48px;padding:0 18px;border-radius:999px;border:1px solid var(--line);background:rgba(255,255,255,.06);color:var(--text);font:inherit;cursor:pointer}
 .call-hint{color:var(--mute);max-width:320px;line-height:1.7}
+/* v46 call screen — like Claude's voice mode: calm dark screen, one living orb, captions, three round buttons */
+.call{background:#1a1918!important;justify-content:space-between!important;padding:calc(env(safe-area-inset-top) + 14px) 20px calc(env(safe-area-inset-bottom) + 22px)!important;gap:10px!important}
+.call-head{display:flex;align-items:center;justify-content:center;gap:8px;min-height:34px}
+.call-mini{width:30px;height:30px;border-radius:50%;background:#2a2826 center top/cover;display:grid;place-items:center;font-size:16px}
+.call-name{font-size:17px!important;font-weight:600;color:#f0eee9}
+.call-stage{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:22px;min-height:0}
+.call .call-av,.call .call-av.photo{position:relative;width:min(46vw,200px)!important;height:min(46vw,200px)!important;border:0!important;border-radius:50%;font-size:0;background:radial-gradient(circle at 35% 30%,#F0A585 0%,#D97757 45%,#B4532F 100%)!important;box-shadow:0 0 60px rgba(217,119,87,.35)!important;animation:orbIdle 4s ease-in-out infinite!important;transition:transform .12s}
+.call .call-av::before{content:"";position:absolute;inset:-14px;border-radius:50%;background:radial-gradient(circle,rgba(217,119,87,.28),transparent 68%);animation:orbHalo 3s ease-in-out infinite}
+.call .call-av.listen{animation:orbIdle 2.6s ease-in-out infinite!important}
+.call .call-av.loud{transform:scale(1.1)}
+.call .call-av.think{animation:orbThink 1.4s ease-in-out infinite!important;background:conic-gradient(from 0deg,#D97757,#F0A585,#B4532F,#D97757)!important}
+.call .call-av.speak{animation:orbSpeak .9s ease-in-out infinite!important}
+@keyframes orbIdle{0%,100%{transform:scale(1)}50%{transform:scale(1.04)}}
+@keyframes orbHalo{0%,100%{opacity:.6;transform:scale(1)}50%{opacity:1;transform:scale(1.08)}}
+@keyframes orbThink{0%{transform:rotate(0) scale(.96)}50%{transform:rotate(180deg) scale(1.02)}100%{transform:rotate(360deg) scale(.96)}}
+@keyframes orbSpeak{0%,100%{border-radius:50%;transform:scale(1)}25%{border-radius:46% 54% 52% 48%/52% 46% 54% 48%;transform:scale(1.07)}50%{border-radius:54% 46% 48% 52%/46% 54% 46% 54%;transform:scale(1.02)}75%{border-radius:48% 52% 54% 46%/54% 48% 52% 46%;transform:scale(1.08)}}
+.call-st{color:#a8a29a!important;font-size:15px!important}
+.call .call-tx{width:100%;max-width:560px;max-height:30vh;overflow:auto;font-size:19px!important;line-height:1.65!important;color:#f0eee9!important;opacity:1!important;text-align:center}
+.call .call-tx .me{display:block;font-size:14px;color:#a8a29a;margin-bottom:8px}
+.call-hint{font-size:12.5px;color:#7d776f!important;text-align:center}
+.call-btns{display:flex!important;gap:18px!important;align-items:center;justify-content:center;margin:0!important}
+.call-b{width:58px;height:58px;border-radius:50%;border:0;background:#2d2b29;font-size:24px;color:#f0eee9}
+.call-b.off{background:#f0eee9;filter:grayscale(1)}
+.call .call-b2{height:58px!important;border-radius:29px!important;background:#2d2b29!important;border:0!important;color:#f0eee9!important;padding:0 20px!important;font-size:15px}
+.call .call-end{width:58px!important;height:58px!important;background:#2d2b29!important;color:#f0eee9!important;font-size:24px!important}
+.call-to{position:static!important;padding:0!important;justify-content:flex-start}
+.call-to button{background:#2a2826!important;border-color:#3a3734!important}
+.call-to button.on{background:#D97757!important;border-color:#D97757!important}
 .call-to{position:absolute;top:calc(env(safe-area-inset-top) + 12px);left:0;right:0;display:flex;gap:6px;overflow-x:auto;padding:0 12px;scrollbar-width:none}.call-to::-webkit-scrollbar{display:none}
 .call-to button{flex:none;border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.06);color:#fff;border-radius:999px;padding:7px 13px;font:inherit;font-size:13.5px;white-space:nowrap}
 .call-to button.on{background:#E8875F;border-color:#E8875F;color:#1A0A00;font-weight:700}
@@ -260,13 +288,12 @@ textarea.inp{width:100%;box-sizing:border-box;min-height:64px;resize:vertical;li
     <div class="health" id="health"></div>
   </div>
   <div id="call" class="call hide">
+    <div class="call-head"><span class="call-mini" id="callMini"></span><b class="call-name" id="callName">هيام</b></div>
     <div class="call-to hide" id="callTo"></div>
-    <div class="call-av" id="callAv"><span id="callIc">هـ</span></div>
-    <b class="call-name" id="callName">هيام</b>
-    <div class="call-st" id="callSt">بتتصل…</div>
+    <div class="call-stage"><div class="call-av" id="callAv"><span id="callIc"></span></div><div class="call-st" id="callSt">بتتصل…</div></div>
     <div class="call-tx" id="callTx"></div>
-    <div class="call-btns"><button id="callTalk" class="call-b2">✋ قاطعها</button><button id="callEnd" class="call-end">📞</button></div>
-    <small class="call-hint" id="callHint">اتكلم عادي، ولما تسكت هيام هترد. وبعد ما تخلص هتسمعك تاني لوحدها.</small>
+    <small class="call-hint" id="callHint"></small>
+    <div class="call-btns"><button id="callMute" class="call-b" title="اقفل/افتح المايك">🎙️</button><button id="callTalk" class="call-b2">✋ قاطعها</button><button id="callEnd" class="call-end" title="اقفل المكالمة">✕</button></div>
   </div>
   <div id="updCover" class="upd hide"><div class="updbox"><div class="spin"></div><b>بنحدّث البرنامج…</b><small id="updTxt">ثواني وهيفتح لوحده</small></div></div>
 
@@ -318,7 +345,7 @@ const firebaseConfig={
 };
 const $=s=>document.querySelector(s);
 const esc=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const APP_VER="v45";
+const APP_VER="v46";
 const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
 
 /* ---------- state ---------- */
@@ -453,7 +480,7 @@ $("#health").addEventListener("click",e=>{ const b=e.target.closest("[data-h]");
 addEventListener("online",renderHealth); addEventListener("offline",renderHealth); setInterval(renderHealth,30000);
 
 /* 📲 auto-update: when a new version is published, show a loading cover and reload by itself (no need to close the app) */
-const NEWS={"v45":["👂 السمع بقى أدق وأسرع على الموبايل: البرنامج بيسمعك بمحرّك جوجل للعربي المصري على تليفونك نفسه (محتاج تنزّل النسخة الجديدة من البرنامج)","⚡ المكالمة بقت أسرع: هيام بتبدأ تتكلم أول ما تكتب أول جملة، من غير ما تستنى الرد كله يخلص","⏱️ البرنامج بيحس إنك خلصت كلامك أسرع (أقل من ثانية سكوت)","📞 زرار الاتصال في الصفحة الرئيسية اتصلّح"],"v44":["🏠 شكل جديد أبسط: حركة الفولدر والـ CRM بقوا مقفولين — دوس على أي واحد يفتح، ودوس تاني (أو رجوع) يقفل","👥 تحت على طول: مكالمة جماعية وشات جماعي مع الفريق كله","🙋 وتحتهم كل واحد في الفريق بصورته ودوره، وجنبه 💬 شات و📞 مكالمة"],"v43":["👩 هيام بقى ليها صورة! بتظهر جنب اسمها في الشات (دوس عليها تكلّمها على طول) وفي المكالمة","✨ صورتها بتتفاعل في المكالمة: بتتنفس وهي ساكتة، تميل وتخضر وهي بتسمعك، تتمايل وهي بتفكر، وتتحرك وهي بتتكلم","🖼️ أيقونة البرنامج الجديدة (الـ AI chip) — هتظهر على الموبايل لما تنزّل النسخة الجديدة من البرنامج"],"v42":["👩 بروفايل هيام: صورتها واسمها وشكلها وشخصيتها وتفاصيلها — من ☰ ← العقل والفريق (أول حاجة فوق). بيتحفظ عند الذاكرة، وهيام بتشوف صورتها وبتوصف شكلها","🖼️ تقدر تغيّر أيقونة البرنامج من نفس المكان: اختار صورة، والبرنامج بيتبني بيها لوحده في حوالي ١٠ دقايق، وبعدها تنزّل النسخة الجديدة"],"v41":["📞 المكالمة اللايف بقت مع الفريق كله: افتح شات أي واحد (أو الجروب) ودوس 📞 — أو من ☰ ← العقل والفريق ← 📞 جنب أي واحد","🔁 وانت في المكالمة تقدر تغيّر بتكلّم مين من الشريط اللي فوق من غير ما تقفل","🗣️ كل واحد في الفريق بقى ليه صوت مختلف، وفي الجروب كل واحد بيرد بصوته"],"v40":["🎬 ابعت للباحث لينك فيديو اتفرجت عليه (يوتيوب أو غيره): بيتفرج عليه، وياخد الفكرة والسكيل وطريقة البحث عنها، ويدوّر عليها على النت","🎓 وبعدها على طول يسلّمها للكوتش، والكوتش يبعتلك عن طريق هيام توافق قبل ما يعلّمها للفريق"],"v39":["🎓 الكوتش مابقاش يعلّم الفريق أي سكيل جديدة من الباحث لوحده: هيام بتسألك الأول، ومفيش حاجة بتتعلّم غير بموافقتك الصريحة","✅ تقدر توافق بالزرار على الرسالة، أو تقول لهيام «موافق على ١ و٣» أو «لأ»","🗂️ ردّك بيتسجّل في الذاكرة، والقاعدة نفسها اتحفظت عندها"],"v38":["👥 شات جماعي مع الفريق كله: افتح شات هيام واختار «👥 الجروب» — اكتب أو اتكلم مرة واحدة، واللي الكلام يخصه هو اللي يرد (ولو ناديت حد باسمه هو اللي يرد)","💬 الكلام مع كل واحد لوحده زي ما هو","🗂️ اللي بتقوله في الجروب برضه بيتحفظ في الذاكرة بعد موافقة هيام"],"v37":["📊 هيام بقت تقرا الباوربوينت (.pptx): كل سلايد بنصّه وجداوله والنوتس","📖 أداة جديدة لهيام: تقرا الملف كله مرة واحدة (كل شيتات الإكسل، الوورد، الـ PDF، الباوربوينت) بدل حتت منه — عشان المعلومة توصلك صح","🎓 الكوتش عرف إن الأداة دي اتضافت، وهيعلّم هيام تستخدمها"],"v36":["💬 تقدر تكلّم أي حد في الفريق بنفسك: افتح شات هيام واختار من فوق (الذاكرة، المراقب، المصمم، الباحث، الكوتش) — أو من ☰ ← العقل والفريق ← «💬 كلّمه»","🗂️ أي حاجة بتقولها لأي واحد فيهم بتروح للذاكرة، وهيام توافق، وتفضل مرجع ليهم بعد كده","🔎 الباحث بقى يدوّر على سكيلز جديدة كل يوم مرتين: ٧ الصبح و٧ بالليل، والكوتش يعلّمها للفريق بعدها على طول"],"v35":["🗂️ عضو جديد: الذاكرة — قولها أي حاجة (أو لهيام «احفظي إن…») وهي تحفظها وتقترح مين في الفريق محتاجها","مفيش معلومة بتوصل لحد في الفريق غير لما هيام توافق","👩 هيام اتعلمت تقود الفريق: تفهم طلبك، توزّع الشغل، تراجع قبل ما يوصلك","🎓 الكوتش بقى يراجع الفريق كل يوم مرتين: ٧ الصبح و٧ بالليل"],"v34":["🔎 عضو جديد في الفريق: الباحث — قول لهيام «عايز أشتري…» أو «دوّريلي على…» وهو يدوّر على أرخص سعر وعروض وتقسيط وريفيوهات","النتيجة بتوصلك رسالة في الشات باللينكات، وهيام بتقرالك الخلاصة بصوتها","🧩 الباحث بيدوّر كل سبت على سكيلز جديدة ويديها للكوتش يعلّمها للفريق"],"v33":["🧠 هيام بقت العقل والمديرة، ومعاها فريق: 👁️ المراقب، 📐 المصمم، 🎓 الكوتش","القايمة ☰ ← «العقل والفريق»: اكتب فيها انت مين وشغلك ومشاريعك، وهيام والفريق يشتغلوا بيها","📐 المصمم بيعملك checklists وفورمات وتقارير للكواليتي — من الزرار أو قول لهيام","👁️ المراقب بيكتب تقرير كل يوم الصبح بالمشاكل وإزاي نظبطها","🎓 الكوتش بيراجع الفريق مرتين في الأسبوع ويعلّم كل واحد اللي ناقصه","🔎 الباحث: قول لهيام «عايز أشتري…» وهو يدوّر على أرخص سعر وتقسيط وريفيوهات، والنتيجة توصلك في الشات باللينكات وبالصوت","🧩 الباحث بيدوّر كل سبت على سكيلز جديدة ويديها للكوتش يعلّمها للفريق"],"v32":["📞 مكالمة لايف مع هيام: دوس 📞 في الشات واتكلم عادي، وهي ترد بصوتها وتسمعك تاني لوحدها","هيام بترد على الكلام العادي على طول، ولو السؤال محتاج ملفات بتقولك «ثانية يا بشمهندس، هشوف وأرجعلك»","المساعدة بقى اسمها هيام 👩 وبترد بصوت بنت","الأسئلة الجاهزة اتشالت من الشات","Claude بيرد أسرع، والصوت بيبدأ على طول من غير خروشة في الآخر","Claude بيرد أسرع، والصوت بيبدأ على طول من غير خروشة في الآخر","لو المايك مش شغال، البرنامج بيوريك تنزّل النسخة اللي فيها إذن المايك","كارت Claude فيه اسم الحساب والاستهلاك بيتحدث لوحده من حساب Claude","زرار الإرسال يمين والمايك شمال","Claude بيرد عليك بالصوت تلقائي 🔊","«🔄 حدّث دلوقتي» بقى بياخد ثواني","شريط فوق بيوضح مين متصل: النت، السيرفر، Zoho، Claude، Gemini","البرنامج بيتحدث لوحده من غير ما تقفله"]};
+const NEWS={"v46":["📞 شكل المكالمة الجديد: شاشة هادية بكورة برتقالي بتتنفس وهي بتسمعك، بتلف وهي بتفكر، وبتتحرك وهي بتتكلم — والكلام مكتوب تحتها","🎙️ زرار تقفل وتفتح بيه المايك في نص المكالمة"],"v45":["👂 السمع بقى أدق وأسرع على الموبايل: البرنامج بيسمعك بمحرّك جوجل للعربي المصري على تليفونك نفسه (محتاج تنزّل النسخة الجديدة من البرنامج)","⚡ المكالمة بقت أسرع: هيام بتبدأ تتكلم أول ما تكتب أول جملة، من غير ما تستنى الرد كله يخلص","⏱️ البرنامج بيحس إنك خلصت كلامك أسرع (أقل من ثانية سكوت)","📞 زرار الاتصال في الصفحة الرئيسية اتصلّح"],"v44":["🏠 شكل جديد أبسط: حركة الفولدر والـ CRM بقوا مقفولين — دوس على أي واحد يفتح، ودوس تاني (أو رجوع) يقفل","👥 تحت على طول: مكالمة جماعية وشات جماعي مع الفريق كله","🙋 وتحتهم كل واحد في الفريق بصورته ودوره، وجنبه 💬 شات و📞 مكالمة"],"v43":["👩 هيام بقى ليها صورة! بتظهر جنب اسمها في الشات (دوس عليها تكلّمها على طول) وفي المكالمة","✨ صورتها بتتفاعل في المكالمة: بتتنفس وهي ساكتة، تميل وتخضر وهي بتسمعك، تتمايل وهي بتفكر، وتتحرك وهي بتتكلم","🖼️ أيقونة البرنامج الجديدة (الـ AI chip) — هتظهر على الموبايل لما تنزّل النسخة الجديدة من البرنامج"],"v42":["👩 بروفايل هيام: صورتها واسمها وشكلها وشخصيتها وتفاصيلها — من ☰ ← العقل والفريق (أول حاجة فوق). بيتحفظ عند الذاكرة، وهيام بتشوف صورتها وبتوصف شكلها","🖼️ تقدر تغيّر أيقونة البرنامج من نفس المكان: اختار صورة، والبرنامج بيتبني بيها لوحده في حوالي ١٠ دقايق، وبعدها تنزّل النسخة الجديدة"],"v41":["📞 المكالمة اللايف بقت مع الفريق كله: افتح شات أي واحد (أو الجروب) ودوس 📞 — أو من ☰ ← العقل والفريق ← 📞 جنب أي واحد","🔁 وانت في المكالمة تقدر تغيّر بتكلّم مين من الشريط اللي فوق من غير ما تقفل","🗣️ كل واحد في الفريق بقى ليه صوت مختلف، وفي الجروب كل واحد بيرد بصوته"],"v40":["🎬 ابعت للباحث لينك فيديو اتفرجت عليه (يوتيوب أو غيره): بيتفرج عليه، وياخد الفكرة والسكيل وطريقة البحث عنها، ويدوّر عليها على النت","🎓 وبعدها على طول يسلّمها للكوتش، والكوتش يبعتلك عن طريق هيام توافق قبل ما يعلّمها للفريق"],"v39":["🎓 الكوتش مابقاش يعلّم الفريق أي سكيل جديدة من الباحث لوحده: هيام بتسألك الأول، ومفيش حاجة بتتعلّم غير بموافقتك الصريحة","✅ تقدر توافق بالزرار على الرسالة، أو تقول لهيام «موافق على ١ و٣» أو «لأ»","🗂️ ردّك بيتسجّل في الذاكرة، والقاعدة نفسها اتحفظت عندها"],"v38":["👥 شات جماعي مع الفريق كله: افتح شات هيام واختار «👥 الجروب» — اكتب أو اتكلم مرة واحدة، واللي الكلام يخصه هو اللي يرد (ولو ناديت حد باسمه هو اللي يرد)","💬 الكلام مع كل واحد لوحده زي ما هو","🗂️ اللي بتقوله في الجروب برضه بيتحفظ في الذاكرة بعد موافقة هيام"],"v37":["📊 هيام بقت تقرا الباوربوينت (.pptx): كل سلايد بنصّه وجداوله والنوتس","📖 أداة جديدة لهيام: تقرا الملف كله مرة واحدة (كل شيتات الإكسل، الوورد، الـ PDF، الباوربوينت) بدل حتت منه — عشان المعلومة توصلك صح","🎓 الكوتش عرف إن الأداة دي اتضافت، وهيعلّم هيام تستخدمها"],"v36":["💬 تقدر تكلّم أي حد في الفريق بنفسك: افتح شات هيام واختار من فوق (الذاكرة، المراقب، المصمم، الباحث، الكوتش) — أو من ☰ ← العقل والفريق ← «💬 كلّمه»","🗂️ أي حاجة بتقولها لأي واحد فيهم بتروح للذاكرة، وهيام توافق، وتفضل مرجع ليهم بعد كده","🔎 الباحث بقى يدوّر على سكيلز جديدة كل يوم مرتين: ٧ الصبح و٧ بالليل، والكوتش يعلّمها للفريق بعدها على طول"],"v35":["🗂️ عضو جديد: الذاكرة — قولها أي حاجة (أو لهيام «احفظي إن…») وهي تحفظها وتقترح مين في الفريق محتاجها","مفيش معلومة بتوصل لحد في الفريق غير لما هيام توافق","👩 هيام اتعلمت تقود الفريق: تفهم طلبك، توزّع الشغل، تراجع قبل ما يوصلك","🎓 الكوتش بقى يراجع الفريق كل يوم مرتين: ٧ الصبح و٧ بالليل"],"v34":["🔎 عضو جديد في الفريق: الباحث — قول لهيام «عايز أشتري…» أو «دوّريلي على…» وهو يدوّر على أرخص سعر وعروض وتقسيط وريفيوهات","النتيجة بتوصلك رسالة في الشات باللينكات، وهيام بتقرالك الخلاصة بصوتها","🧩 الباحث بيدوّر كل سبت على سكيلز جديدة ويديها للكوتش يعلّمها للفريق"],"v33":["🧠 هيام بقت العقل والمديرة، ومعاها فريق: 👁️ المراقب، 📐 المصمم، 🎓 الكوتش","القايمة ☰ ← «العقل والفريق»: اكتب فيها انت مين وشغلك ومشاريعك، وهيام والفريق يشتغلوا بيها","📐 المصمم بيعملك checklists وفورمات وتقارير للكواليتي — من الزرار أو قول لهيام","👁️ المراقب بيكتب تقرير كل يوم الصبح بالمشاكل وإزاي نظبطها","🎓 الكوتش بيراجع الفريق مرتين في الأسبوع ويعلّم كل واحد اللي ناقصه","🔎 الباحث: قول لهيام «عايز أشتري…» وهو يدوّر على أرخص سعر وتقسيط وريفيوهات، والنتيجة توصلك في الشات باللينكات وبالصوت","🧩 الباحث بيدوّر كل سبت على سكيلز جديدة ويديها للكوتش يعلّمها للفريق"],"v32":["📞 مكالمة لايف مع هيام: دوس 📞 في الشات واتكلم عادي، وهي ترد بصوتها وتسمعك تاني لوحدها","هيام بترد على الكلام العادي على طول، ولو السؤال محتاج ملفات بتقولك «ثانية يا بشمهندس، هشوف وأرجعلك»","المساعدة بقى اسمها هيام 👩 وبترد بصوت بنت","الأسئلة الجاهزة اتشالت من الشات","Claude بيرد أسرع، والصوت بيبدأ على طول من غير خروشة في الآخر","Claude بيرد أسرع، والصوت بيبدأ على طول من غير خروشة في الآخر","لو المايك مش شغال، البرنامج بيوريك تنزّل النسخة اللي فيها إذن المايك","كارت Claude فيه اسم الحساب والاستهلاك بيتحدث لوحده من حساب Claude","زرار الإرسال يمين والمايك شمال","Claude بيرد عليك بالصوت تلقائي 🔊","«🔄 حدّث دلوقتي» بقى بياخد ثواني","شريط فوق بيوضح مين متصل: النت، السيرفر، Zoho، Claude، Gemini","البرنامج بيتحدث لوحده من غير ما تقفله"]};
 let updBusy=false;
 async function checkUpdate(){
   if(updBusy||window.QM_DEMO||!navigator.onLine) return;
@@ -909,8 +936,7 @@ let chatTo="hayam";
 const talkOf=k=>TALK.find(t=>t[0]===k)||TALK[0];
 const HAYAM_PIC="hayam.png";   // her picture from Kareem (v42); a photo saved in her profile replaces it
 function applyPersona(){ const p=myTok.persona||{}, ph=p.photo||HAYAM_PIC, me1=chatTo==="hayam"; TALK[0][2]=p.name||"هيام";
-  const av=$("#callAv"); if(av){ av.style.background=me1?`url(${ph})`:""; av.classList.toggle("photo",me1); }
-  if($("#callIc")) $("#callIc").style.visibility=me1?"hidden":"visible";
+  const mi=$("#callMini"); if(mi){ mi.style.backgroundImage=me1?`url(${ph})`:"none"; mi.textContent=me1?"":(chatTo==="team"?"👥":talkOf(chatTo)[1]); }
   const ca=$("#chatAv"); if(ca){ ca.classList.toggle("hide",!(me1&&chatEngine==="claude")); ca.style.backgroundImage=`url(${ph})`; } }
 const inChat=x=>(x.want||"gemini")===chatEngine&&((x.to||"hayam")===chatTo||(chatTo==="researcher"&&x.crew==="researcher"));
 const toField=()=>chatEngine==="claude"&&chatTo!=="hayam"?{to:chatTo}:{};
@@ -1017,7 +1043,7 @@ function callWho(){
   $("#callHint").textContent=chatTo==="team"?"اتكلم مع الفريق كله — اللي الكلام يخصه هو اللي يرد، كل واحد بصوته. ولو ناديت حد باسمه هو اللي يرد.":`اتكلم عادي، ولما تسكت ${nm} ${callFem()?"هترد":"هيرد"}. وتقدر تغيّر بتكلّم مين من فوق من غير ما تقفل.`;
 }
 const CALL={on:false,phase:"",stream:null,rec:null,chunks:[],ac:null,an:null,t:null,askId:null,spoke:false,heard:false,last:0,start:0,floor:0,n:0};
-function callUI(phase,txt){ CALL.phase=phase; const a=$("#callAv"); a.className="call-av "+phase+(chatTo==="hayam"?" photo":""); $("#callSt").textContent=txt; $("#callTalk").style.visibility=phase==="speak"||phase==="think"?"visible":"hidden"; }
+function callUI(phase,txt){ CALL.phase=phase; const a=$("#callAv"); a.className="call-av "+phase; $("#callSt").textContent=txt; $("#callTalk").style.visibility=phase==="speak"||phase==="think"?"visible":"hidden"; }
 // v45: on the phone app, the call hears you with Android's own Google speech recognizer (Egyptian Arabic) — clearer and faster than sending a recording
 const NSR=()=>NP("SpeechRecognition");
 async function nsrReady(){
@@ -1033,7 +1059,7 @@ function nativeListen(){
   }).catch(()=>{ if(CALL.on&&gen===CALL.gen&&CALL.phase==="listen") setTimeout(callListen,250); });   // silence / didn't catch it → listen again
 }
 async function callSendText(t){
-  callUI("think",callNm()+(chatTo==="team"?" بيفكروا…":callFem()?" بتفكر…":" بيفكر…")); $("#callTx").textContent="إنت: "+t;
+  callUI("think",callNm()+(chatTo==="team"?" بيفكروا…":callFem()?" بتفكر…":" بيفكر…")); callCap(t,"");
   try{ const ref=await db.collection("ask").add({uid:me.uid,email:(me.email||"").toLowerCase(),q:"🎤 "+t,want:chatEngine,...toField(),call:true,status:"new",at:fb.firestore.FieldValue.serverTimestamp()}); CALL.askId=ref.id; CALL.spoke=false; }
   catch(e){ toast("الرسالة ماوصلتش — اتأكد من النت"); callListen(); }
 }
@@ -1052,6 +1078,7 @@ async function startCall(){
 function callLevel(){ if(!CALL.an) return 0; const d=new Float32Array(CALL.an.fftSize); CALL.an.getFloatTimeDomainData(d); let s=0; for(const v of d) s+=v*v; return Math.sqrt(s/d.length); }
 function callListen(){
   if(!CALL.on) return;
+  if(CALL.muted){ sayStop(); clearInterval(CALL.t); return callUI("idle","المايك مقفول — دوس 🎙️ وارجع اتكلم"); }
   if(CALL.native) return nativeListen();
   sayStop(); clearInterval(CALL.t);
   const mime=["audio/webm;codecs=opus","audio/ogg;codecs=opus","audio/mp4","audio/webm"].find(m=>MediaRecorder.isTypeSupported&&MediaRecorder.isTypeSupported(m))||"";
@@ -1087,11 +1114,12 @@ function callSend(){
   try{ r.stop(); }catch(_){ callListen(); }
 }
 // follows the answer of the current call message: shows the text, waits for her voice to finish, then listens again
+function callCap(me1,rest){ const t=$("#callTx"); const h=`<span class="me">إنت: ${esc(me1)}</span>${esc(String(rest||"").replace(/^\n+/,"")).replace(/\n/g,"<br>")}`; if(t._h!==h){ t._h=h; t.innerHTML=h; t.scrollTop=t.scrollHeight; } }
 function callTick(){
   if(!CALL.on||!CALL.askId||CALL.phase==="listen") return;
   const x=asksAll.find(a=>a.id===CALL.askId); if(!x) return;
   const who=x.to==="team"?"":(x.to?talkOf(x.to)[2]:talkOf("hayam")[2]);
-  if(x.q&&x.q!=="🎤 رسالة صوتية") $("#callTx").textContent="إنت: "+x.q.replace(/^🎤\s*/,"")+(x.to==="team"&&(x.replies||[]).length?x.replies.map(r=>"\n\n"+talkOf(r.from)[2]+": "+String(r.a||"").replace(/[*#_`>]/g,"")).join(""):x.a?"\n\n"+who+": "+x.a.replace(/[*#_`>]/g,""):x.sayEarly?"\n\n"+who+": "+x.sayEarly+" …":(x.interim?"\n\n"+who+": "+x.interim:""));
+  if(x.q&&x.q!=="🎤 رسالة صوتية") callCap(x.q.replace(/^🎤\s*/,""),(x.to==="team"&&(x.replies||[]).length?x.replies.map(r=>"\n\n"+talkOf(r.from)[2]+": "+String(r.a||"").replace(/[*#_`>]/g,"")).join(""):x.a?"\n\n"+x.a.replace(/[*#_`>]/g,""):x.sayEarly?"\n\n"+x.sayEarly+" …":(x.interim?"\n\n"+x.interim:"")));
   const talking=callNm()+(chatTo==="team"?" بيتكلموا…":callFem()?" بتتكلم…":" بيتكلم…");
   if(sayNow===x.id){ CALL.spoke=true; if(CALL.phase!=="speak") callUI("speak",talking); return; }
   if(sayAudio&&!sayAudio.paused&&!sayAudio.ended){ if(CALL.phase!=="speak") callUI("speak","ثانية يا بشمهندس…"); return; }   // the short «ثانية…» clip
@@ -1105,7 +1133,7 @@ function callTick(){
 setInterval(callTick,300);
 function endCall(fromBack){
   if(!CALL.on) return;
-  CALL.on=false; CALL.gen=(CALL.gen||0)+1; clearInterval(CALL.t); if(CALL.native){ try{ NSR().stop(); }catch(_){} } try{ CALL.rec&&CALL.rec.stop(); }catch(_){} CALL.rec=null;
+  CALL.on=false; CALL.muted=false; $("#callMute").classList.remove("off"); $("#callMute").textContent="🎙️"; CALL.gen=(CALL.gen||0)+1; clearInterval(CALL.t); if(CALL.native){ try{ NSR().stop(); }catch(_){} } try{ CALL.rec&&CALL.rec.stop(); }catch(_){} CALL.rec=null;
   try{ CALL.stream.getTracks().forEach(t=>t.stop()); }catch(_){} CALL.stream=null; try{ CALL.ac&&CALL.ac.close(); }catch(_){} CALL.ac=null;
   sayStop(); $("#call").classList.add("hide"); if(!fromBack) history.back();
 }
@@ -1116,6 +1144,9 @@ $("#callTo").addEventListener("click",e=>{ const t=e.target.closest("[data-cto]"
   if(CALL.phase!=="listen"){ try{ sayStop(); }catch(_){} CALL.askId=null; callListen(); } });
 $("#chatTo").addEventListener("click",e=>{ const t=e.target.closest("[data-to]"); if(!t||t.dataset.to===chatTo) return; sayStop(); setTalk(t.dataset.to); });
 $("#callEnd").addEventListener("click",()=>endCall(false));
+$("#callMute").addEventListener("click",()=>{ if(!CALL.on) return; CALL.muted=!CALL.muted; $("#callMute").classList.toggle("off",CALL.muted); $("#callMute").textContent=CALL.muted?"🔇":"🎙️";
+  if(CALL.muted){ CALL.gen=(CALL.gen||0)+1; if(CALL.native){ try{ NSR().stop(); }catch(_){} } else { clearInterval(CALL.t); try{ CALL.rec&&CALL.rec.stop(); }catch(_){} CALL.rec=null; } if(CALL.phase==="listen") callListen(); }
+  else if(CALL.phase!=="speak"&&CALL.phase!=="think") callListen(); });
 $("#callTalk").addEventListener("click",()=>{ if(!CALL.on) return; CALL.askId=null; callListen(); });
 $("#chatMic").addEventListener("click",()=>{ if(rec||srObj) finishVoice(true); else startVoice(); });
 $("#recStop").addEventListener("click",()=>finishVoice(true));
