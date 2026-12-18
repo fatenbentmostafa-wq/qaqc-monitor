@@ -520,6 +520,12 @@ Rules:
       }
       return;
     }
+    if (isOwner && (d.want || "claude") === "claude" && to === "hayam") {
+      try {
+        const quick = await crew.quickSkillsAnswer(d.q);
+        if (quick) { await doc.ref.update({ status: "done", a: quick, src: [], ms: Date.now() - t0, engine: "claude-sub", doneAt: admin.firestore.FieldValue.serverTimestamp() }); console.log(`skills answer recorded in ${Date.now() - t0} ms`); return; }
+      } catch (e) { console.log("quick skills answer failed:", e.message.slice(0, 100)); }
+    }
     if ((d.want || "claude") === "claude") fileIt();
     if ((d.want || "claude") === "claude") {
       try {
@@ -727,6 +733,7 @@ You think carefully about what the user really asks, use your tools to get facts
   const WARM_MAX = 12;
   let warm = null;
   function warmKill() { if (warm) { try { warm.p.kill("SIGKILL"); } catch {} warm = null; } }
+  const FILE_TOOLS = /search_files|read_file|ask_gemini|recent_activity|crm_list|ask_designer|watcher_report|coach_review/;
   async function warmStart(token) {
     warmKill();
     const dir = mkdtempSync(join(tmpdir(), "qa-cc-"));
@@ -734,7 +741,7 @@ You think carefully about what the user really asks, use your tools to get facts
     writeFileSync(join(dir, "mcp.json"), JSON.stringify({ mcpServers: { qa: { type: "stdio", command: process.execPath,
       args: [new URL("./mcp-proxy.mjs", import.meta.url).pathname], env: { QA_TOOL_PORT: String(await toolPort()), QA_TOOLS: join(dir, "tools.json") } } } }));
     const system = LEAD + `\n\nYour tools are the mcp__qa__* tools (${TOOLS.map(t => t.name).join(", ")}). You have no other tools.` +
-      `\nIf the message is chit-chat or general (greetings, who are you, jokes, general knowledge) answer at once in 1–3 short lines WITHOUT any tool. Use tools only when the answer needs the department's files, e-mails, folder activity or memory changes.` +
+      `\nIf the message is chit-chat or general (greetings, who are you, jokes, general knowledge) answer at once in 1–3 short lines WITHOUT any tool. A reply to something YOU just asked him (yes / no / موافق / لأ / a choice / thanks / an instruction about how to work) never needs the files: act on it (e.g. skills_decision, save_memory) and answer in one line — never search the files for it. Use tools only when the answer needs the department's files, e-mails, folder activity or memory changes.` +
       `\nEach user message starts with the current date/time, your saved memory and a quick first look at matching file excerpts. Answer the «User's new message» part; earlier messages in this session are the conversation so far.`;
     const allowed = TOOLS.map(t => "mcp__qa__" + t.name).join(",");
     const args = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--model", process.env.QA_SUB_MODEL || "haiku", "--max-turns", "8", "--include-partial-messages",
@@ -755,7 +762,8 @@ You think carefully about what the user really asks, use your tools to get facts
         }
         w.lines.push(o);
         // Claude reached for a tool → it's a files question: tell the user right away («ثانية يا بشمهندس…»)
-        if (o.type === "assistant" && w.onTool && (o.message?.content || []).some(c => c.type === "tool_use")) { const f = w.onTool; w.onTool = null; f(); }
+        // v49: «ثانية يا بشمهندس، هشوف…» only when she really goes to the files — not for recording a decision, memory or the brain
+        if (o.type === "assistant" && w.onTool && (o.message?.content || []).some(c => c.type === "tool_use" && FILE_TOOLS.test(String(c.name || "")))) { const f = w.onTool; w.onTool = null; f(); }
         if (o.type === "result" && w.wait) { const r = w.wait; w.wait = null; const ls = w.lines; w.lines = []; r.ok({ j: o, lines: ls }); }
       }
     });

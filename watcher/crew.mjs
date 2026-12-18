@@ -453,6 +453,25 @@ Return ONLY JSON: {"to": ["designer"]}`, (prev && prev.length ? `Earlier in the 
     await log("coach", "Kareem decided on skills", lines, 0, true);
     return `recorded: ${yes.length} of ${sa.items.length} skills approved and taught; the Memory saved Kareem's decision.`;
   }
+  // v49: Kareem's short, clear answer to a pending request («موافق» / «لأ» / «موافق على ١ و٣») is recorded at once — no Claude round, no file search
+  const AR = { "٠": 0, "١": 1, "٢": 2, "٣": 3, "٤": 4, "٥": 5, "٦": 6, "٧": 7, "٨": 8, "٩": 9 };
+  async function quickSkillsAnswer(q) {
+    const { crew } = await state(); const sa = crew.skillsAsk; if (!sa || sa.status !== "waiting") return null;
+    const t = String(q || "").replace(/^🎤\s*/, "").replace(/[.!،,؟?]+/g, " ").trim();
+    if (t.length > 60) return null;
+    const no = /^(لا+|لأ|لاء|مش موافق|مش عايز|ارفض|رافض|بلاش)( خالص| شكرا)?$/.test(t);
+    const yesAll = /^((اه|آه|أيوه|ايوه|تمام|ماشي) )?(موافق|موافقة|اه|آه|أيوه|ايوه|تمام|ماشي|اوكي|أوكي|ok|okay|yes|علّمهم|علمهم)( (على|علي) (الكل|كله|كلهم))?( يا (هيام|كوتش))?$/i.test(t);
+    const nums = (t.match(/موافق[ة]? (على|علي) (.+)$/) || [])[2]; const isAll = nums && /^(الكل|كله|كلهم)/.test(nums);
+    let pick = null;
+    if (nums && !isAll) { const ns = [...nums.replace(/[٠-٩]/g, c => AR[c])].join("").match(/\d+/g); if (ns && /^[\d\s و,]+$/.test(nums.replace(/[٠-٩]/g, c => AR[c]))) pick = ns.map(Number); }
+    if (!no && !yesAll && !pick) return null;
+    const r = await decideSkills(sa.id, yesAll ? "all" : no ? [] : pick, t, "Kareem in Hayam's chat");
+    if (!/^recorded/.test(r)) return null;
+    const names = sa.items.map((x, i) => ({ x, i: i + 1 }));
+    const ok = yesAll ? names : no ? [] : names.filter(n => pick.includes(n.i));
+    return ok.length ? `تمام يا بشمهندس، اتسجّلت موافقتك ✅ — الكوتش هيعلّم: ${ok.map(n => n.x.skill + " لـ " + (AGENTS[n.x.for] ? AGENTS[n.x.for].name : n.x.for)).join("، ")}. والذاكرة حفظت قرارك.`
+      : "تمام يا بشمهندس، مفيش حاجة هتتعلّم ❌ — والذاكرة حفظت قرارك.";
+  }
   // the rule itself lives in the Memory (once): Kareem's words, for Hayam, the Coach and the Memory
   async function seedSkillRule() {
     await loadMems();
@@ -509,5 +528,5 @@ Return ONLY JSON: {"to": ["designer"]}`, (prev && prev.length ? `Earlier in the 
     } catch (e) { console.log("crew auto failed:", cap(e.message, 120)); }
   }
 
-  return { decideSkills, chat, fileChat, route, prefix, runWatcher, runDesigner, runCoach, startResearch, runMemory, mirrorMems, updateBrain, onReq, auto };
+  return { quickSkillsAnswer, decideSkills, chat, fileChat, route, prefix, runWatcher, runDesigner, runCoach, startResearch, runMemory, mirrorMems, updateBrain, onReq, auto };
 }
