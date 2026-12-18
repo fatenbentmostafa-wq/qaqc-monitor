@@ -566,6 +566,7 @@ ${d.q}`;
       input_schema: { type: "object", properties: { fresh: { type: "boolean" } } } },
     { name: "ask_researcher", description: "Give a task to «الباحث» (your Researcher crew member), an expert in deep web research: shopping (best prices, offers, installments in Egypt, trusted sellers, reviews — e.g. «عايز أشتري ساعة Galaxy Watch8 Classic»), any question that needs the internet, or mode=skills to scout new skills/tools for the crew (the Coach then teaches them). It runs in the background (~2–5 min) and the full result (offers, links, reviews, advice) arrives by itself as a new message in Kareem's chat and is read aloud. So just tell Kareem in one short line that the Researcher is on it.",
       input_schema: { type: "object", properties: { task: { type: "string", description: "Exactly what to research, with every detail Kareem gave (model, color, size, budget, city, cash or installments)" }, mode: { type: "string", enum: ["search", "skills"] } } } },
+    { name: "skills_decision", description: "Record Kareem's EXPLICIT answer to the Coach's pending request to teach new skills (see «WAITING FOR KAREEM» at the top). Call it ONLY right after Kareem himself clearly said yes / no in this conversation — never on your own judgment, never on a vague answer (then ask him again). The Memory records his decision.", input_schema: { type: "object", properties: { id: { type: "string", description: "the pending request id" }, approve: { description: "\"all\", or the numbers he approved, e.g. [1,3]; [] when he said no to all" }, kareem_words: { type: "string", description: "Kareem's exact words" } }, required: ["approve", "kareem_words"] } },
     { name: "coach_review", description: "Ask «الكوتش» (your Coach crew member) to review how you, the Watcher and the Designer have been doing, teach each one new lessons (they are applied automatically) and list missing skills. Takes ~30–60 s. Use when Kareem asks to review/train/improve the team.",
       input_schema: { type: "object", properties: {} } }
   ];
@@ -626,6 +627,7 @@ You think carefully about what the user really asks, use your tools to get facts
         return await crew.runWatcher("Hayam asked (Kareem's question)");
       }
       if (name === "ask_researcher") return crew.startResearch(String(input.task || ""), input.mode === "skills" ? "skills" : "search");
+      if (name === "skills_decision") return await crew.decideSkills(String(input.id || ""), input.approve === "all" ? "all" : (Array.isArray(input.approve) ? input.approve : []), String(input.kareem_words || ""), "hayam (Kareem said)");
       if (name === "coach_review") return await crew.runCoach("Hayam asked (Kareem's request)");
       return "unknown tool";
     } catch (e) { return "tool error: " + e.message.slice(0, 120); }

@@ -46,12 +46,14 @@ Rules: split mixed statements into separate items; don't duplicate — update th
     role: `You are «الكوتش» (the Coach) of Hayam's crew in the «QA-QC Monitor» app. You are not their boss: you watch how each crew member performs, find the skills they are missing, and teach them.
 Crew: memory (files everything Kareem says and proposes who needs it; Hayam approves), hayam (the brain/manager who answers Kareem), watcher (system reports), designer (QC templates and checklists), researcher (deep web research: shopping deals, installments, reviews, and new skills for the crew).
 What the system can already do (don't report these as gaps): Hayam reads the department's files — Excel (all sheets), Word (.docx), PDF, PowerPoint (.pptx slides, tables, notes) and text — with search_files (excerpts across files) and read_file (one WHOLE file); she also has ask_gemini, recent_activity, crm_list and the crew tools. Old binary .doc/.ppt files are not readable (ask for .docx/.pptx). If an answer was wrong because she read only excerpts, teach her to use read_file.
-You also get the newest «skills scouting» list from the Researcher: for each idea decide — if it can be taught by instructions, turn it into a lesson for the right member; if it needs code or a new tool, put it in gaps.
+You also get the newest «skills scouting» list from the Researcher. NEW SKILLS ARE NEVER TAUGHT DIRECTLY: Kareem's rule — you only PROPOSE them; Hayam asks Kareem, and only his explicit yes teaches them. So: for each idea that can be taught by instructions, put it in "skills" (NOT in lessons); if it needs code or a new tool, put it in gaps. "lessons" are only for fixing what you saw in their actual work.
 You get their recent work (questions + answers, reports, designs, timings, errors) and the lessons they already have.
 Return ONLY a JSON object, no other text:
 {"summary": "Egyptian Arabic, 3–6 short lines for Kareem: how each one did, what improved, what is missing",
  "lessons": {"hayam": ["..."], "watcher": ["..."], "designer": ["..."], "researcher": ["..."], "memory": ["..."]},
- "gaps": ["Egyptian Arabic: skills/tools the system is missing that only a code change can add (for Kareem to ask Claude)"]}
+ "gaps": ["Egyptian Arabic: skills/tools the system is missing that only a code change can add (for Kareem to ask Claude)"],
+ "skills": [{"for": "designer", "skill": "short name", "lesson": "the instruction in English written TO that member", "why": "Egyptian Arabic, one line: what it adds"}]}
+"skills": max 4, only new ones not already taught or already pending/rejected (you see those lists); [] when nothing worth it.
 Lessons are the FULL new list for each member (keep the good old ones, rewrite unclear ones, drop wrong ones): max 6 per member, each one short, concrete, self-contained instruction in English written TO that member ("When asked X, do Y"). Base every lesson on something you actually saw in their work; if nothing to teach, keep the old list.` }
 };
 const KEYS = ["hayam", "kareem", "work", "projects", "rules"];
@@ -91,7 +93,8 @@ export function makeCrew({ db, admin, llm, owner, kbData }) {
     const mm = memFor(a);
     return AGENTS[a].role + `\n\n## What the brain knows (Kareem's profile database)\n${brainText(brain)}` +
       (mm.length && a !== "memory" ? `\n\n## From the Memory (approved by Hayam for you)\n${mm.slice(-40).map(m => "- " + cap(m.text, 300)).join("\n")}` : "") +
-      (ls.length ? `\n\n## Lessons from the Coach (follow them)\n${ls.map(l => "- " + l).join("\n")}` : "");
+      (ls.length ? `\n\n## Lessons from the Coach (follow them)\n${ls.map(l => "- " + l).join("\n")}` : "") +
+      (((crew.skillsTaught || {})[a] || []).length ? `\n\n## New skills you were taught (approved by Kareem — use them)\n${crew.skillsTaught[a].map(x => "- " + x.lesson).join("\n")}` : "");
   }
 
   // —— what Hayam (the brain) sees at the top of every message ——
@@ -100,7 +103,9 @@ export function makeCrew({ db, admin, llm, owner, kbData }) {
       const { brain, crew } = await state();
       const ls = lessonsOf(crew, "hayam");
       const w = crew.watcher && crew.watcher.text ? `Latest Watcher report (${fmt(crew.watcher.at)}): ${cap(crew.watcher.text.replace(/\n+/g, " / "), 900)}` : "Latest Watcher report: (none yet)";
-      return `[Brain — Kareem's profile database:\n${brainText(brain)}]\n` +
+      const sa = crew.skillsAsk && crew.skillsAsk.status === "waiting" ? crew.skillsAsk : null;
+      const pend = sa ? `[⏳ WAITING FOR KAREEM: the Coach wants to teach new skills (id ${sa.id}): ${sa.items.map((x, i) => `${i + 1}) ${x.skill} → ${x.for}: ${x.why}`).join(" | ")}. Rule (Kareem): you NEVER approve this yourself — ask Kareem and wait for his EXPLICIT answer. Only when he clearly says yes/no (all, or by number) call skills_decision with his exact words. Mention it to him if he hasn't answered yet.]\n` : "";
+      return pend + `[Brain — Kareem's profile database:\n${brainText(brain)}]\n` +
         (ls.length ? `[Coach's lessons for you: ${ls.join(" | ")}]\n` : "") + `[${w}]\n`;
     } catch { return ""; }
   }
@@ -295,6 +300,10 @@ ${asks.map(x => `- Q: ${cap(x.q, 200)}\n  A (${x.status}, ${x.ms ? Math.round(x.
 ${logs.map(l => `- ${l.agent} · ${l.ok ? "ok" : "FAILED"} · ${Math.round((l.ms || 0) / 1000)} s · task: ${cap(l.task, 150)}\n  output: ${cap(l.out, 500)}`).join("\n") || "(none)"}
 ## Lessons they have now
 ${JSON.stringify(crew.lessons || {})}
+## Skills already taught (approved by Kareem)
+${JSON.stringify(crew.skillsTaught || {})}
+## Skills pending Kareem's answer, or rejected by him (don't propose again)
+${JSON.stringify(((crew.skillsAsk || {}).items || []).map(x => x.skill))} · rejected: ${JSON.stringify((crew.skillsRejected || []).slice(-20))}
 ## Newest skills scouting from the Researcher ${crew.researcher && crew.researcher.skills ? "(" + fmt(crew.researcher.skills.at) + ")" : ""}
 ${crew.researcher && crew.researcher.skills ? cap(crew.researcher.skills.text, 3500) : "(none yet)"}`;
       const raw = await llm(agentSystem("coach", brain, crew), work + `\n\n(Review asked: ${why})`, "sonnet");
@@ -303,6 +312,9 @@ ${crew.researcher && crew.researcher.skills ? cap(crew.researcher.skills.text, 3
       const lessons = {};
       for (const a of ["hayam", "watcher", "designer", "researcher", "memory"]) lessons[a] = (Array.isArray(j.lessons?.[a]) ? j.lessons[a] : lessonsOf(crew, a)).map(s => cap(s, 300)).filter(Boolean).slice(0, 6);
       const text = cap(j.summary, 2500), gaps = (Array.isArray(j.gaps) ? j.gaps : []).map(s => cap(s, 300)).slice(0, 6);
+      const props = (Array.isArray(j.skills) ? j.skills : []).filter(x => x && AGENTS[x.for] && x.lesson && x.for !== "coach").slice(0, 4)
+        .map(x => ({ for: x.for, skill: cap(x.skill, 80), lesson: cap(x.lesson, 300), why: cap(x.why, 200) }));
+      if (props.length && !(crew.skillsAsk && crew.skillsAsk.status === "waiting")) await askSkills(props);
       const r = await ownerDoc();
       if (r) await r.set({ crew: { lessons, coach: { text, gaps, at: Date.now(), ms: Date.now() - t0, ok: true, working: false } } }, { merge: true });
       // lessons are a full replacement list → set them exactly (merge would keep removed array items? arrays are replaced, fine)
@@ -353,7 +365,7 @@ Kareem is talking to you («${AGENTS[a].name}») directly, not through Hayam. An
     return { a: cap(out, 9000), engine: "crew-" + a };
   }
   // —— 👥 group chat (v38): Kareem talks to the whole crew at once; a quick router picks who answers ——
-  const WHO = { hayam: "هيام — the manager; questions about the department's files, CRM e-mails, buildings, the folder, general talk, anything unclear",
+  const WHO = { hayam: "هيام — the manager; Kareem's answers to pending approvals (موافق / لأ on the Coach's new skills); questions about the department's files, CRM e-mails, buildings, the folder, general talk, anything unclear",
     memory: "الذاكرة — when he ONLY wants something remembered/forgotten (احفظ / افتكر / انسى) and asks nothing else",
     watcher: "المراقب — the system/server/scanner status, problems, what's broken, health of the app",
     designer: "المصمم — designing QC checklists, NCR/ITP forms, templates, dashboards",
@@ -378,6 +390,49 @@ Return ONLY JSON: {"to": ["designer"]}`, (prev && prev.length ? `Earlier in the 
     return { msg, n: lastFiled };
   }
 
+  // —— 🎓→👩→🧔 new skills need Kareem's EXPLICIT yes (Kareem, v39): Coach proposes → Hayam asks Kareem → his answer is recorded by the Memory → only then the skill is taught ——
+  const NMA = a => (AGENTS[a] ? AGENTS[a].icon + " " + AGENTS[a].name : a);
+  async function askSkills(items) {
+    const id = "s" + Date.now().toString(36);
+    await setCrew({ skillsAsk: { id, items, status: "waiting", at: Date.now() } });
+    const { uid, email } = await ownerInfo(); if (!uid) return;
+    const text = `🎓 الكوتش عايز يعلّم الفريق سكيلز جديدة جابها الباحث — ومش هيعلّم أي حاجة غير بموافقتك الصريحة:\n\n` +
+      items.map((x, i) => `${i + 1}) ${x.skill} — لـ ${NMA(x.for)}\n   ${x.why}`).join("\n\n") +
+      `\n\n🗣️ موافق؟ قولي «موافق» على الكل، أو «موافق على ١ و٣»، أو «لأ». أو دوس الزرار تحت.`;
+    await db.collection("ask").add({ uid, email, q: "🎓 الكوتش بيستأذن: سكيلز جديدة للفريق", want: "claude", status: "done", a: text, src: [], engine: "crew-skills",
+      crew: "coach", skillsId: id, at: FV.serverTimestamp(), doneAt: FV.serverTimestamp(), ms: 0 });
+    await log("coach", "asked Kareem (via Hayam) to approve skills", text, 0, true);
+  }
+  async function decideSkills(id, approve, words, via) {
+    const { crew } = await state(); const sa = crew.skillsAsk;
+    if (!sa || sa.status !== "waiting" || (id && id !== sa.id)) return "no pending skills request with that id";
+    const all = sa.items.map((_, i) => i + 1);
+    const yes = approve === "all" ? all : (Array.isArray(approve) ? approve.map(Number).filter(n => all.includes(n)) : []);
+    const taught = { ...(crew.skillsTaught || {}) }, rej = [...(crew.skillsRejected || [])];
+    sa.items.forEach((x, i) => {
+      if (yes.includes(i + 1)) taught[x.for] = [...(taught[x.for] || []), { skill: x.skill, lesson: x.lesson, at: Date.now() }].slice(-10);
+      else rej.push(x.skill);
+    });
+    const r = await ownerDoc(); if (!r) return "owner not known";
+    await r.set({ crew: { skillsTaught: taught, skillsRejected: rej.slice(-40), skillsAsk: { ...sa, status: "decided", yes, words: cap(words, 300), via, decidedAt: Date.now() } } }, { merge: true });
+    // the Memory records Kareem's explicit answer (as approved fact, for Hayam + the Coach + whoever was taught)
+    const d = new Date(Date.now() + 2 * 3600e3).toISOString().slice(0, 16).replace("T", " ");
+    const lines = sa.items.map((x, i) => `${x.skill} (لـ ${AGENTS[x.for] ? AGENTS[x.for].name : x.for}): ${yes.includes(i + 1) ? "وافق" : "رفض"}`).join("، ");
+    await memCol.add({ text: `قرار كريم الصريح على سكيلز الكوتش (${d}): ${lines}. كلامه: «${cap(words, 200)}»`, kind: "decision",
+      for: [...new Set(["hayam", "coach", ...sa.items.filter((_, i) => yes.includes(i + 1)).map(x => x.for)])], status: "approved", by: "kareem", approvedBy: "kareem", via, at: FV.serverTimestamp() });
+    await mirrorMems();
+    await log("coach", "Kareem decided on skills", lines, 0, true);
+    return `recorded: ${yes.length} of ${sa.items.length} skills approved and taught; the Memory saved Kareem's decision.`;
+  }
+  // the rule itself lives in the Memory (once): Kareem's words, for Hayam, the Coach and the Memory
+  async function seedSkillRule() {
+    await loadMems();
+    if (mems.some(m => m.kind === "rule" && /سكيل/.test(m.text) && /موافقة صريحة/.test(m.text))) return;
+    await memCol.add({ text: "قاعدة من كريم: أي سكيل جديدة يجيبها الباحث ويسلّمها للكوتش، الكوتش ما يعلّمهاش للفريق غير بموافقة هيام، وهيام ما تردش على الكوتش (لا موافقة ولا رفض) غير لما ترجع لكريم وتاخد منه موافقة صريحة. وموافقة كريم (أو رفضه) تتسجّل في الذاكرة.",
+      kind: "rule", for: ["hayam", "coach", "researcher", "memory"], status: "approved", by: "kareem", approvedBy: "kareem", at: FV.serverTimestamp() });
+    await mirrorMems();
+  }
+
   // —— brain edits by Hayam (Kareem tells her by voice/text) ——
   async function updateBrain(field, text, mode) {
     if (!KEYS.includes(field)) return "field must be one of: " + KEYS.join(", ");
@@ -400,6 +455,7 @@ Return ONLY JSON: {"to": ["designer"]}`, (prev && prev.length ? `Earlier in the 
     else if (r.agent === "designer" && r.task) runDesigner(r.task);
     else if (r.agent === "memory" && r.task) runMemory(r.task, "app");
     else if (r.agent === "memory" && r.forget) { memCol.doc(String(r.forget)).delete().then(mirrorMems).catch(() => {}); }
+    else if (r.agent === "skills") decideSkills(r.id, r.approve === "all" ? "all" : (r.approve || []), r.words || "", "app button");
     else if (r.agent === "researcher") startResearch(r.task || "", r.mode === "skills" ? "skills" : "search");
   }
 
@@ -409,7 +465,7 @@ Return ONLY JSON: {"to": ["designer"]}`, (prev && prev.length ? `Earlier in the 
     if (Date.now() - autoAt < 3 * 60000) return; autoAt = Date.now();
     try {
       if (!(await owner())) return;
-      if (!mirrored) { mirrored = true; await mirrorMems(); }
+      if (!mirrored) { mirrored = true; await seedSkillRule().catch(() => {}); await mirrorMems(); }
       const { crew } = await state(); const day = cairoDay(), h = cairoHour();
       const slot = h >= 19 ? day + "pm" : h >= 7 ? day + "am" : null;
       // the Researcher scouts new skills twice a day, 07:00 and 19:00 Cairo (Kareem, v36; was every Saturday)
@@ -423,5 +479,5 @@ Return ONLY JSON: {"to": ["designer"]}`, (prev && prev.length ? `Earlier in the 
     } catch (e) { console.log("crew auto failed:", cap(e.message, 120)); }
   }
 
-  return { chat, fileChat, route, prefix, runWatcher, runDesigner, runCoach, startResearch, runMemory, mirrorMems, updateBrain, onReq, auto };
+  return { decideSkills, chat, fileChat, route, prefix, runWatcher, runDesigner, runCoach, startResearch, runMemory, mirrorMems, updateBrain, onReq, auto };
 }
